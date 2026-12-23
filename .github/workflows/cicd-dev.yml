@@ -5,6 +5,9 @@
 #
 # Azure sign-in uses OpenID Connect (federated credential on the
 # "Insight-Sync2fab-GitHub-CICD" app registration) - no passwords or secrets are stored.
+# GitHub presents the ID-based subject
+#   repo:sunilokbits@256567239/Insight-Sync2fab@1508559377:environment:dev
+# which must match a federated credential on that app registration.
 name: CI/CD (dev)
 
 on:
