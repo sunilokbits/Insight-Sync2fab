@@ -1,0 +1,1180 @@
+{% extends "layout.html" %}
+
+{% block content %}
+{# Any Fabric destination (Snowflake, Synapse, SQL Server or Azure SQL source)
+   uses the Fabric job configuration, stored in LH_Control.table_jobs. #}
+{% set FAB = path_ctx and path_ctx.destination_type == 'fabric' %}
+{% set JC_SRC_TYPE = path_ctx.source_type if path_ctx else '' %}
+{% set JC_SRC_LABEL = path_ctx.indicator.source_label if path_ctx and path_ctx.indicator else 'source' %}
+{% if FAB %}
+<!-- ═══════ Job Configuration (any source → Fabric) ═══════ -->
+<div class="cart-header">
+  <h1><span class="step-num">{{ step }}</span> Job Configuration</h1>
+  <p>Define per-table jobs &mdash; {{ JC_SRC_LABEL }} source tables, load types, incremental columns, primary keys and PI columns for Data Movement into Microsoft Fabric.</p>
+</div>
+
+<div class="jc-tabs-bar">
+  <button class="jc-tab-btn active" data-tab="all" onclick="jcSwitchLayerTab('all')">
+    <span class="material-icons-outlined" style="font-size:16px;">table_view</span> All Tables <span class="jc-tab-count" id="jcCountAll"></span>
+  </button>
+  <button class="jc-tab-btn" data-tab="bronze" onclick="jcSwitchLayerTab('bronze')">
+    <span class="material-icons-outlined" style="font-size:16px; color:#CD7F32;">looks_one</span> Bronze <span class="jc-tab-count" id="jcCountBronze"></span>
+  </button>
+  <button class="jc-tab-btn" data-tab="silver" onclick="jcSwitchLayerTab('silver')">
+    <span class="material-icons-outlined" style="font-size:16px; color:#94A3B8;">looks_two</span> Silver <span class="jc-tab-count" id="jcCountSilver"></span>
+  </button>
+  <button class="jc-tab-btn" data-tab="gold" onclick="jcSwitchLayerTab('gold')">
+    <span class="material-icons-outlined" style="font-size:16px; color:#D4AF37;">looks_3</span> Gold <span class="jc-tab-count" id="jcCountGold"></span>
+  </button>
+</div>
+
+<div class="card">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">work</span>
+    Per-Table Job Configuration
+  </h3>
+  <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; margin-bottom:12px;">
+    <div class="form-group" style="min-width:200px;">
+      <label>Database</label>
+      <select id="jcDbSelect"><option value="">— load databases —</option></select>
+    </div>
+    <div class="form-group" style="min-width:200px;">
+      <label>Schema <span style="font-weight:400;color:#94A3B8;">(optional)</span></label>
+      <select id="jcSchemaSelect"><option value="">All schemas</option></select>
+    </div>
+    <button class="btn btn-outline" onclick="jcLoadDatabases()">
+      <span class="material-icons-outlined" style="font-size:16px">refresh</span> Load DBs
+    </button>
+    <button class="btn btn-primary" onclick="jcAutoDiscover()">
+      <span class="material-icons-outlined" style="font-size:16px">travel_explore</span> Auto-Discover from Source
+    </button>
+  </div>
+  <div id="jcStatus" style="margin-bottom:10px;"></div>
+
+  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+    <input type="text" id="jcSearch" placeholder="Search by schema or table…" oninput="jcOnFilterChange()"
+      style="padding:5px 10px; border:1px solid #E2E8F0; border-radius:6px; font-size:0.8rem; min-width:200px;">
+    <select id="jcLoadTypeFilter" onchange="jcOnFilterChange()" style="padding:5px 8px; border:1px solid #E2E8F0; border-radius:6px; font-size:0.8rem;">
+      <option value="all">All Load Types</option>
+      <option value="full">Full</option>
+      <option value="incremental">Incremental</option>
+    </select>
+    <select id="jcEnabledFilter" onchange="jcOnFilterChange()" style="padding:5px 8px; border:1px solid #E2E8F0; border-radius:6px; font-size:0.8rem;">
+      <option value="all">All (Enabled + Disabled)</option>
+      <option value="enabled">Enabled only</option>
+      <option value="disabled">Disabled only</option>
+    </select>
+    <button class="btn btn-outline" style="padding:4px 10px; font-size:0.76rem;" onclick="jcClearFilters()">Clear</button>
+    <span id="jcCount" style="font-size:0.76rem; color:#94A3B8;"></span>
+  </div>
+
+  <div style="overflow:auto; max-height:480px;">
+    <table class="dm-table" id="jcTable">
+      <thead><tr>
+        <th style="width:36px;"><input type="checkbox" id="jcSelectAll" onclick="jcToggleAll()"></th>
+        <th>Source Schema</th><th>Source Table</th><th>Layer</th><th>Load Type</th>
+        <th>Incremental Column</th><th>Primary Key</th><th>PI Columns</th>
+        <th>Enabled</th>
+      </tr></thead>
+      <tbody id="jcBody"><tr><td colspan="9" style="color:#94A3B8;">Auto-discover tables to begin.</td></tr></tbody>
+    </table>
+  </div>
+  <div id="jcPager" style="display:flex; align-items:center; justify-content:flex-end; gap:4px; margin-top:8px;"></div>
+
+  <div style="margin-top:16px; display:flex; gap:10px; align-items:center;">
+    <button class="btn btn-primary" onclick="jcSave()">
+      <span class="material-icons-outlined" style="font-size:16px">save</span> Save Job Configuration
+    </button>
+    <button class="btn btn-success" onclick="jcRunNow()" title="Save then execute via Data Movement">
+      <span class="material-icons-outlined" style="font-size:16px">rocket_launch</span> Save &amp; Run Now
+    </button>
+    <span id="jcSaveStatus"></span>
+  </div>
+</div>
+
+<style>
+  .dm-table { width:100%; border-collapse:collapse; font-size:0.82rem; }
+  .dm-table th { text-align:left; padding:8px 10px; color:#64748B; border-bottom:2px solid #E2E8F0; font-weight:600; position:sticky; top:0; background:#fff; z-index:1; }
+  .dm-table td { padding:6px 10px; border-bottom:1px solid #EDF2F7; }
+  .dm-table tbody tr:hover { background:#F8FAFC; }
+  .dm-table input[type=text], .dm-table select { width:100%; padding:4px 6px; border:1px solid #E2E8F0; border-radius:5px; font-size:0.8rem; }
+  .pi-badge { padding:2px 8px; border-radius:10px; font-size:0.72rem; font-weight:700; background:#FDE8E8; color:#C0392B; }
+  .layer-badge { padding:2px 10px; border-radius:20px; font-size:0.72rem; font-weight:700; text-transform:capitalize; white-space:nowrap; }
+  .layer-badge.bronze { background:#FBEBDD; color:#B7622A; }
+  .layer-badge.silver { background:#EDF2F7; color:#64748B; }
+  .layer-badge.gold { background:#FEF6DC; color:#9A7D0A; }
+  .jc-tabs-bar { display:flex; gap:2px; margin-bottom:14px; border-bottom:2px solid #E2E8F0; }
+  .jc-tab-btn { display:flex; align-items:center; gap:6px; background:none; border:none; padding:10px 20px; font-size:0.88rem; font-weight:600; color:#718096; cursor:pointer; border-bottom:3px solid transparent; margin-bottom:-2px; border-radius:6px 6px 0 0; }
+  .jc-tab-btn:hover { color:#D30E8C; background:#F8FAFC; }
+  .jc-tab-btn.active { color:#D30E8C; border-bottom-color:#D30E8C; }
+  .jc-tab-count { font-size:0.74rem; color:#94A3B8; font-weight:600; }
+</style>
+
+<script>
+const CID = 'default';
+const JC_SRC_TYPE = {{ JC_SRC_TYPE | tojson }};
+const JC_SRC_LABEL = {{ JC_SRC_LABEL | tojson }};
+// SQL sources (Azure SQL / SQL Server) are scoped to the one database saved on
+// the Settings page — discovery and Data Movement both read from it.
+const JC_IS_SQL = ['azure_sql', 'sql_server'].includes(JC_SRC_TYPE);
+let jcJobs = [];  // {source_schema, source_table, load_type, incremental_column, primary_key, pii_columns, layer, enabled}
+let jcSavedJobs = [];         // jobs currently saved in LH_Control
+let jcSavedKeys = new Set();  // their schema.table keys
+const jcEsc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function jcActiveSource() {
+  const r = await fetch('/api/settings/' + CID + '/sources');
+  const list = ((await r.json()) || []).map(s => s.connection || s);
+  return list.find(s => s.source_type === JC_SRC_TYPE) || null;
+}
+
+// Layer tabs (All/Bronze/Silver/Gold) + search/load-type/enabled filters +
+// pagination — mirrors the Job Scheduler / Validation cart enhancements.
+let jcActiveLayerTab = 'all';
+let jcPage = 1;
+const jcPageSize = 15;
+let jcLastMatchedIndices = [];  // indices into jcJobs matching current filters (all pages) — backs "Select All"
+
+async function jcLoadDatabases() {
+  const el = document.getElementById('jcStatus');
+  const sel = document.getElementById('jcDbSelect');
+  if (JC_IS_SQL) {
+    // No round-trip needed: the database comes from the saved connection.
+    try {
+      const src = await jcActiveSource();
+      if (!src || !src.database) throw new Error(`No ${JC_SRC_LABEL} source database is saved`);
+      sel.innerHTML = `<option value="${jcEsc(src.database)}" selected>${jcEsc(src.database)}</option>`;
+      el.innerHTML = `<span style="color:#718096; font-size:0.8rem;">Source: <strong>${jcEsc(JC_SRC_LABEL)}</strong> · ${jcEsc(src.database)} on ${jcEsc(src.host)} &mdash; change it on the <a href="/settings">Settings</a> page.</span>`;
+      jcOnDbChange();
+    } catch (e) {
+      sel.innerHTML = '<option value="">— no source database —</option>';
+      el.innerHTML = `<span style="color:#E74C3C">&#10007; ${jcEsc(e.message)} — save the ${jcEsc(JC_SRC_LABEL)} connection on the <a href="/settings">Settings</a> page.</span>`;
+    }
+    return;
+  }
+  try {
+    const r = await fetch('/api/snowflake-source/' + CID + '/databases');
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || 'Failed');
+    sel.innerHTML = '<option value="">— select a database —</option>' +
+      (d.databases||[]).map(x => `<option value="${jcEsc(x)}">${jcEsc(x)}</option>`).join('');
+  } catch (e) {
+    el.innerHTML = `<span style="color:#E74C3C">&#10007; ${jcEsc(e.message)} — configure the ${jcEsc(JC_SRC_LABEL)} source on the <a href="/settings">Settings</a> page.</span>`;
+  }
+}
+async function jcOnDbChange() {
+  const db = document.getElementById('jcDbSelect').value;
+  const sch = document.getElementById('jcSchemaSelect');
+  sch.innerHTML = '<option value="">All schemas</option>';
+  if (!db) return;
+  try {
+    const r = await fetch('/api/snowflake-source/' + CID + '/schemas?database=' + encodeURIComponent(db));
+    const d = await r.json();
+    sch.innerHTML = '<option value="">All schemas</option>' + (d.schemas||[]).map(s => `<option value="${jcEsc(s)}">${jcEsc(s)}</option>`).join('');
+  } catch (e) {}
+}
+
+function jcSuggestLayer(schema) {
+  const s = (schema||'').toUpperCase();
+  if (['RAW','LANDING','BRONZE','STAGING'].includes(s)) return 'bronze';
+  if (s === 'SILVER') return 'silver';
+  if (s === 'GOLD') return 'gold';
+  return 'bronze';
+}
+
+async function jcAutoDiscover() {
+  const db = document.getElementById('jcDbSelect').value;
+  const schema = document.getElementById('jcSchemaSelect').value;
+  const el = document.getElementById('jcStatus');
+  if (!db) { el.innerHTML = '<span style="color:#E74C3C">Select a database first.</span>'; return; }
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Discovering tables &amp; columns…</span>';
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 30000); // never spin forever
+  try {
+    let url = '/api/snowflake-source/' + CID + '/tables?database=' + encodeURIComponent(db);
+    if (schema) url += '&schema=' + encodeURIComponent(schema);
+    const r = await fetch(url, { signal: controller.signal });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || 'Discovery failed');
+
+    // Try to enrich with PK / PI / incremental suggestions from the Assessment report (if run)
+    let colsByTable = {};
+    try {
+      const active = await jcActiveSource();
+      const sid = active ? active.source_id : null;
+      if (sid) {
+        const cr = await fetch('/api/assessment/' + CID + '/' + sid + '/columns', { signal: controller.signal });
+        if (cr.ok) {
+          const cols = await cr.json();
+          cols.forEach(c => colsByTable[c.schema_name + '.' + c.table_name] = c);
+        }
+      }
+    } catch (e) {}
+
+    const existing = {};
+    jcJobs.forEach(j => existing[j.source_schema + '.' + j.source_table] = j);
+    jcJobs = (d.tables||[]).map(t => {
+      const key = t.schema_name + '.' + t.table_name;
+      if (existing[key]) return existing[key];
+      const meta = colsByTable[key] || {};
+      return {
+        source_schema: t.schema_name, source_table: t.table_name,
+        load_type: 'full', incremental_column: meta.incremental_column || '',
+        primary_key: (meta.pk_columns||[]).join(',') || '',
+        pii_columns: meta.pi_columns || [],
+        layer: jcSuggestLayer(t.schema_name), enabled: true,
+      };
+    });
+    jcPage = 1;
+    jcRender();
+    el.innerHTML = '<span style="color:#2ECC71">&#10003; ' + jcJobs.length + ' table(s) discovered.</span>';
+  } catch (e) {
+    const msg = e.name === 'AbortError' ? `Discovery timed out after 30s — check the ${JC_SRC_LABEL} connection on the Settings page and try again.` : e.message;
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + jcEsc(msg) + '</span>';
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+function jcRender() {
+  jcUpdateTabCounts();
+  const search = (document.getElementById('jcSearch').value || '').trim().toLowerCase();
+  const loadTypeFilter = document.getElementById('jcLoadTypeFilter').value;
+  const enabledFilter = document.getElementById('jcEnabledFilter').value;
+
+  let indices = jcJobs.map((_, i) => i);
+  if (jcActiveLayerTab !== 'all') indices = indices.filter(i => jcJobs[i].layer === jcActiveLayerTab);
+  if (search) indices = indices.filter(i => (jcJobs[i].source_schema + '.' + jcJobs[i].source_table).toLowerCase().includes(search));
+  if (loadTypeFilter !== 'all') indices = indices.filter(i => (jcJobs[i].load_type || 'full') === loadTypeFilter);
+  if (enabledFilter !== 'all') indices = indices.filter(i => !!jcJobs[i].enabled === (enabledFilter === 'enabled'));
+  jcLastMatchedIndices = indices;
+
+  const scopedTotal = jcActiveLayerTab === 'all' ? jcJobs.length : jcJobs.filter(j => j.layer === jcActiveLayerTab).length;
+  document.getElementById('jcCount').textContent = jcJobs.length ? `${indices.length} of ${scopedTotal} table(s)` : '';
+
+  const totalPages = Math.max(1, Math.ceil(indices.length / jcPageSize));
+  jcPage = Math.min(Math.max(1, jcPage), totalPages);
+  const start = (jcPage - 1) * jcPageSize;
+  const pageIndices = indices.slice(start, start + jcPageSize);
+
+  document.getElementById('jcBody').innerHTML = pageIndices.map(i => {
+    const j = jcJobs[i];
+    return `
+    <tr>
+      <td><input type="checkbox" class="jc-chk" data-i="${i}" ${j.enabled ? 'checked' : ''} onchange="jcJobs[${i}].enabled=this.checked; jcRender()"></td>
+      <td>${jcEsc(j.source_schema)}</td>
+      <td>${jcEsc(j.source_table)}</td>
+      <td><span class="layer-badge ${j.layer||'bronze'}">${j.layer||'bronze'}</span></td>
+      <td><select onchange="jcJobs[${i}].load_type=this.value; jcRender()">
+        <option value="full" ${j.load_type==='full'?'selected':''}>Full</option>
+        <option value="incremental" ${j.load_type==='incremental'?'selected':''}>Incremental</option>
+      </select></td>
+      <td><input type="text" value="${j.incremental_column||''}" ${j.load_type!=='incremental'?'disabled':''} onchange="jcJobs[${i}].incremental_column=this.value"></td>
+      <td><input type="text" value="${j.primary_key||''}" onchange="jcJobs[${i}].primary_key=this.value"></td>
+      <td>${(j.pii_columns||[]).length ? '<span class="pi-badge">'+j.pii_columns.length+' PI</span>' : '<span style="color:#A0AEC0;">-</span>'}</td>
+      <td style="text-align:center;">
+        <label class="switch" style="transform:scale(0.8);">
+          <input type="checkbox" ${j.enabled?'checked':''} onchange="jcJobs[${i}].enabled=this.checked; jcRender()">
+          <span class="slider"></span>
+        </label>
+      </td>
+    </tr>`;
+  }).join('') || `<tr><td colspan="9" style="color:#94A3B8;">${jcJobs.length ? 'No tables match the current filter.' : 'Auto-discover tables to begin.'}</td></tr>`;
+
+  const selAll = document.getElementById('jcSelectAll');
+  if (selAll) selAll.checked = indices.length > 0 && indices.every(i => jcJobs[i].enabled);
+
+  jcRenderPager(totalPages, indices.length);
+}
+
+function jcRenderPager(totalPages, totalCount) {
+  const el = document.getElementById('jcPager');
+  if (!el) return;
+  if (totalPages <= 1) {
+    el.innerHTML = totalCount ? `<span style="font-size:0.75rem; color:#94A3B8;">${totalCount} row(s)</span>` : '';
+    return;
+  }
+  el.innerHTML = `
+    <button class="btn btn-outline" style="padding:3px 10px; font-size:0.74rem;" ${jcPage <= 1 ? 'disabled' : ''} onclick="jcGoToPage(${jcPage - 1})">&lsaquo; Prev</button>
+    <span style="font-size:0.76rem; color:#64748B; margin:0 10px;">Page ${jcPage} of ${totalPages} &middot; ${totalCount} row(s)</span>
+    <button class="btn btn-outline" style="padding:3px 10px; font-size:0.74rem;" ${jcPage >= totalPages ? 'disabled' : ''} onclick="jcGoToPage(${jcPage + 1})">Next &rsaquo;</button>`;
+}
+
+function jcUpdateTabCounts() {
+  const counts = { all: jcJobs.length, bronze: 0, silver: 0, gold: 0 };
+  jcJobs.forEach(j => { if (counts[j.layer] !== undefined) counts[j.layer]++; });
+  document.getElementById('jcCountAll').textContent = counts.all ? `(${counts.all})` : '';
+  document.getElementById('jcCountBronze').textContent = counts.bronze ? `(${counts.bronze})` : '';
+  document.getElementById('jcCountSilver').textContent = counts.silver ? `(${counts.silver})` : '';
+  document.getElementById('jcCountGold').textContent = counts.gold ? `(${counts.gold})` : '';
+}
+
+function jcSwitchLayerTab(tab) {
+  jcActiveLayerTab = tab;
+  jcPage = 1;
+  document.querySelectorAll('.jc-tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  jcRender();
+}
+
+function jcOnFilterChange() { jcPage = 1; jcRender(); }
+
+function jcClearFilters() {
+  document.getElementById('jcSearch').value = '';
+  document.getElementById('jcLoadTypeFilter').value = 'all';
+  document.getElementById('jcEnabledFilter').value = 'all';
+  jcPage = 1;
+  jcRender();
+}
+
+function jcGoToPage(p) { jcPage = p; jcRender(); }
+
+// Applies to every row matching the current layer tab + filters (across
+// all pages, not just the visible page) — "select all in this view".
+function jcToggleAll() {
+  const on = document.getElementById('jcSelectAll').checked;
+  jcLastMatchedIndices.forEach(i => jcJobs[i].enabled = on);
+  jcRender();
+}
+
+async function jcLoad() {
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/table-jobs');
+    const d = await r.json();
+    jcSavedJobs = d.table_jobs || [];
+    jcSavedKeys = new Set(jcSavedJobs.map(j => j.source_schema + '.' + j.source_table));
+    if (d.table_jobs && d.table_jobs.length) { jcJobs = d.table_jobs; jcPage = 1; jcRender(); }
+  } catch (e) {}
+}
+async function jcSave() {
+  const el = document.getElementById('jcSaveStatus');
+  // Saving MERGES into LH_Control (by job_id): saved jobs that aren't in this
+  // list stay saved. If any of them are still enabled (e.g. Snowflake jobs left
+  // from a previous migration path), offer to switch them off so a run of
+  // "all enabled jobs" doesn't try them against this source. Nothing is deleted.
+  const current = new Set(jcJobs.map(j => j.source_schema + '.' + j.source_table));
+  const strays = jcSavedJobs.filter(j => !current.has(j.source_schema + '.' + j.source_table) && j.enabled !== false);
+  let payload = jcJobs;
+  if (strays.length) {
+    const names = strays.map(j => j.source_schema + '.' + j.source_table);
+    if (confirm(
+        `${strays.length} saved job(s) are not in this ${JC_SRC_LABEL} list but are still enabled, e.g.:\n  ` +
+        names.slice(0, 5).join('\n  ') + (names.length > 5 ? '\n  …' : '') +
+        '\n\nOK = switch them off (they stay saved and can be re-enabled later)\nCancel = leave them enabled')) {
+      payload = jcJobs.concat(strays.map(j => ({ ...j, enabled: false })));
+    }
+  }
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Saving…</span>';
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/table-jobs', {
+      method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({table_jobs: payload})
+    });
+    if (!r.ok) throw new Error('Save failed');
+    const byKey = new Map(jcSavedJobs.map(j => [j.source_schema + '.' + j.source_table, j]));
+    payload.forEach(j => byKey.set(j.source_schema + '.' + j.source_table, j));
+    jcSavedJobs = [...byKey.values()];
+    jcSavedKeys = new Set(byKey.keys());
+    el.innerHTML = '<span style="color:#2ECC71">&#10003; Saved ' + jcJobs.length + ' job(s).</span>';
+    return true;
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + jcEsc(e.message) + '</span>';
+    return false;
+  }
+}
+async function jcRunNow() {
+  if (await jcSave()) window.location.href = '/data-migration';
+}
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('jcDbSelect').addEventListener('change', jcOnDbChange);
+  jcLoadDatabases(); jcLoad();
+});
+</script>
+
+{% else %}
+<div class="cart-header">
+  <h1>
+    <span class="step-num">{{ step }}</span>
+    Job Configuration
+  </h1>
+  <p>Define per-table migration jobs &mdash; source tables, load types, layer mapping, and scheduling</p>
+</div>
+
+<!-- ═══════ Layer Schema Mapping ═══════ -->
+<div class="card">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">layers</span>
+    Layer Schema Mapping
+  </h3>
+  <p style="color:#718096; font-size:0.84rem; margin-bottom:12px;">Define which Snowflake schemas map to RAW / BRONZE / SILVER layers.</p>
+  <div class="form-grid">
+    <div class="form-group">
+      <label>RAW Layer Schema</label>
+      <input type="text" value="RAW" id="layerRaw" style="text-transform:uppercase;">
+      <small style="color:#718096; font-size:0.75rem;">Landing zone &mdash; exact copy from source</small>
+    </div>
+    <div class="form-group">
+      <label>BRONZE Layer Schema</label>
+      <input type="text" value="BRONZE" id="layerBronze" style="text-transform:uppercase;">
+      <small style="color:#718096; font-size:0.75rem;">Cleansed, typed, deduped</small>
+    </div>
+    <div class="form-group">
+      <label>SILVER Layer Schema</label>
+      <input type="text" value="SILVER" id="layerSilver" style="text-transform:uppercase;">
+      <small style="color:#718096; font-size:0.75rem;">Business-ready, conformed</small>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════ Per-Table Job Configuration ═══════ -->
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+    <h3 style="margin:0;">
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#E67E22;">work</span>
+      Per-Table Job Configuration
+    </h3>
+    <div style="display:flex; gap:8px;">
+      <button class="btn btn-sm" onclick="autoDiscoverTables()" style="padding:6px 12px; font-size:0.8rem;">
+        <span class="material-icons-outlined" style="font-size:14px">search</span> Auto-Discover from Source
+      </button>
+      <button class="btn btn-sm" onclick="addTableJob()" style="padding:6px 12px; font-size:0.8rem;">
+        <span class="material-icons-outlined" style="font-size:14px">add</span> Add Table
+      </button>
+    </div>
+  </div>
+  <span id="discoverStatus" style="font-size:0.82rem;"></span>
+  <!-- Selection Summary Bar -->
+  <div class="selection-bar" id="selectionBar" style="display:none; margin-top:8px;">
+    <div>
+      <span class="material-icons-outlined" style="font-size:16px; vertical-align:middle; color:#8A1F78;">check_circle</span>
+      <span id="selCount" class="count">0</span> of <span id="selTotal">0</span> table(s) selected
+      &nbsp;·&nbsp;
+      <span id="selConfigured" style="color:#065F46; font-size:0.78rem;">0 already configured</span>
+    </div>
+    <div class="actions">
+      <button class="link-btn" onclick="selectAll()">Select All</button>
+      <button class="link-btn" onclick="selectNone()">Deselect All</button>
+      <button class="link-btn" onclick="selectConfigured()" style="color:#065F46;">Select Configured Only</button>
+      <button class="link-btn" onclick="selectNew()" style="color:#8A1F78;">Select New Only</button>
+    </div>
+  </div>
+  <div id="tableJobsContainer" style="margin-top:8px; overflow-x:auto;">
+    <table id="tableJobsTbl" style="width:100%; border-collapse:collapse; font-size:0.82rem; min-width:900px;">
+      <thead>
+        <tr>
+          <th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0; width:42px;">
+            <input type="checkbox" class="select-all-cb" id="selectAllCb" onchange="toggleSelectAll(this.checked)" title="Select / Deselect All">
+          </th>
+          <th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Source Schema</th>
+          <th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Source Table</th>
+          <th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Load Type</th>
+          <th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Incremental Col</th>
+          <th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Primary Key</th>
+          <th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">PII Columns</th>
+          <th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Engine</th>
+          <th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">RAW</th>
+          <th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">BRONZE</th>
+          <th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">SILVER</th>
+          <th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Enabled</th>
+          <th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;"></th>
+        </tr>
+      </thead>
+      <tbody id="tableJobsBody"></tbody>
+    </table>
+  </div>
+  <p id="noJobsMsg" style="color:#718096; font-size:0.82rem; display:none;">No table jobs configured. Click "Auto-Discover from Source" or "Add Table" to begin.</p>
+</div>
+
+<!-- ═══════ Action Buttons ═══════ -->
+<div style="display:flex; gap:10px; margin-top:8px; align-items:center;">
+  <button class="btn btn-primary" onclick="saveJobConfig()">
+    <span class="material-icons-outlined" style="font-size:16px">save</span>
+    Save Selected (<span id="saveBtnCount">0</span>)
+  </button>
+  <button class="btn btn-success" onclick="createJobCreation()">
+    <span class="material-icons-outlined" style="font-size:16px">rocket_launch</span>
+    Create Job Creation
+  </button>
+  <span id="selectionHint" style="font-size:0.78rem; color:#718096;"></span>
+</div>
+<div id="statusMsg" style="margin-top:12px;"></div>
+
+<style>
+  .job-input { width:100%; border:1px solid #E2E8F0; border-radius:4px; padding:4px 6px; font-size:0.8rem; }
+  .job-select { border:1px solid #E2E8F0; border-radius:4px; padding:4px 6px; font-size:0.8rem; }
+  .layer-chip { padding:2px 8px; border-radius:10px; font-size:0.72rem; font-weight:600; }
+  .layer-raw { background:#FEF3C7; color:#92400E; }
+  .layer-bronze { background:#FED7AA; color:#9A3412; }
+  .layer-silver { background:#D1FAE5; color:#065F46; }
+
+  /* Checkbox & Selection Styles */
+  .select-cb { width:17px; height:17px; cursor:pointer; accent-color:#D30E8C; }
+  .select-all-cb { width:17px; height:17px; cursor:pointer; accent-color:#D30E8C; }
+  .configured-badge {
+    display:inline-flex; align-items:center; gap:3px;
+    background:#D1FAE5; color:#065F46; padding:2px 8px; border-radius:10px;
+    font-size:0.68rem; font-weight:600; white-space:nowrap;
+  }
+  .new-badge {
+    display:inline-flex; align-items:center; gap:3px;
+    background:#F7CDE5; color:#8A1F78; padding:2px 8px; border-radius:10px;
+    font-size:0.68rem; font-weight:600; white-space:nowrap;
+  }
+  .selection-bar {
+    display:flex; align-items:center; justify-content:space-between;
+    background:linear-gradient(135deg, #FDF2F8 0%, #F0FFF4 100%);
+    border:1px solid #F7CDE5; border-radius:8px; padding:10px 16px;
+    margin-bottom:10px; font-size:0.82rem;
+  }
+  .selection-bar .count { font-weight:700; color:#8A1F78; font-size:0.9rem; }
+  .selection-bar .actions { display:flex; gap:8px; align-items:center; }
+  .selection-bar .link-btn { cursor:pointer; color:#D30E8C; font-weight:600; font-size:0.78rem; text-decoration:underline; background:none; border:none; }
+  .selection-bar .link-btn:hover { color:#1A94C4; }
+  tr.row-selected { background:#F0FFF4 !important; }
+  tr.row-configured { border-left:3px solid #48BB78; }
+
+  /* PII Modal Overlay */
+  .pii-overlay {
+    display:none; position:fixed; inset:0; background:rgba(0,0,0,0.45); z-index:9000;
+    justify-content:center; align-items:center;
+  }
+  .pii-overlay.active { display:flex; }
+  .pii-modal {
+    background:#fff; border-radius:12px; width:680px; max-width:92vw; max-height:82vh;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.25); display:flex; flex-direction:column;
+  }
+  .pii-modal-header {
+    padding:18px 24px; border-bottom:1px solid #E2E8F0; display:flex;
+    justify-content:space-between; align-items:center;
+  }
+  .pii-modal-body { padding:16px 24px; overflow-y:auto; flex:1; }
+  .pii-modal-footer {
+    padding:14px 24px; border-top:1px solid #E2E8F0; display:flex;
+    justify-content:space-between; align-items:center;
+  }
+  .pii-col-row {
+    display:flex; align-items:center; padding:8px 0; border-bottom:1px solid #F7FAFC;
+    gap:12px; font-size:0.82rem;
+  }
+  .pii-col-row:hover { background:#F7FAFC; }
+  .pii-badge { padding:2px 8px; border-radius:10px; font-size:0.7rem; font-weight:600; }
+  .pii-badge-yes { background:#FDE8E8; color:#C0392B; }
+  .pii-badge-no { background:#E2E8F0; color:#718096; }
+</style>
+
+<!-- ═══════ PII Column Detection Modal ═══════ -->
+<div class="pii-overlay" id="piiOverlay">
+  <div class="pii-modal">
+    <div class="pii-modal-header">
+      <div>
+        <h3 style="margin:0; font-size:1rem;">
+          <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#E74C3C;">shield</span>
+          PII Column Detection
+        </h3>
+        <p style="margin:4px 0 0; color:#718096; font-size:0.8rem;" id="piiModalSubtitle"></p>
+      </div>
+      <span class="material-icons-outlined" style="font-size:20px; cursor:pointer; color:#A0AEC0;" onclick="closePiiModal()">close</span>
+    </div>
+    <div class="pii-modal-body">
+      <div id="piiModalStatus" style="margin-bottom:10px;"></div>
+      <div id="piiModalContent"></div>
+    </div>
+    <div class="pii-modal-footer">
+      <div>
+        <label style="font-size:0.8rem; cursor:pointer; color:#718096;">
+          <input type="checkbox" id="piiSelectAll" onchange="toggleAllPii(this.checked)" style="margin-right:4px;">
+          Select / Deselect All
+        </label>
+      </div>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <span id="piiSaveStatus" style="font-size:0.8rem;"></span>
+        <button class="btn" onclick="markNoPii()" style="padding:6px 14px; font-size:0.8rem; background:#F7FAFC; border:1px solid #E2E8F0;">
+          <span class="material-icons-outlined" style="font-size:14px; vertical-align:middle;">block</span> No PII Columns
+        </button>
+        <button class="btn btn-primary" onclick="savePiiConfig()" style="padding:6px 14px; font-size:0.8rem;">
+          <span class="material-icons-outlined" style="font-size:14px; vertical-align:middle;">save</span> Save PII Configuration
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API = '/api';
+const CID = 'default';
+
+let tableJobs = [];
+let SRC_ID = '';
+
+// Schema discovery only supports T-SQL sources (see source_connector.py) — pick the
+// matching connection instead of blindly using sources[0], which can be a stale
+// Snowflake/Synapse source left over from a previous migration-path switch.
+function pickSqlSource(sources) {
+  const sqlTypes = ['sql_server', 'azure_sql', 'mysql'];
+  const match = (sources || []).find(s => sqlTypes.includes((s.connection || s).source_type));
+  return match ? (match.connection || match) : null;
+}
+
+function parseError(err) {
+  if (typeof err === 'string') return err;
+  if (err && err.detail) {
+    if (typeof err.detail === 'string') return err.detail;
+    if (Array.isArray(err.detail)) return err.detail.map(e => (e.loc ? e.loc.join('.') + ': ' : '') + (e.msg || '')).join('; ');
+  }
+  return JSON.stringify(err);
+}
+
+/* ═══════ Table Jobs ═══════ */
+function renderTableJobs() {
+  const tbody = document.getElementById('tableJobsBody');
+  const noMsg = document.getElementById('noJobsMsg');
+  if (!tableJobs.length) { tbody.innerHTML = ''; noMsg.style.display = ''; return; }
+  noMsg.style.display = 'none';
+  const rawS = document.getElementById('layerRaw').value.trim().toUpperCase() || 'RAW';
+  const bronzeS = document.getElementById('layerBronze').value.trim().toUpperCase() || 'BRONZE';
+  const silverS = document.getElementById('layerSilver').value.trim().toUpperCase() || 'SILVER';
+  tbody.innerHTML = tableJobs.map((j, i) => {
+    const isConfigured = !!j._configured;
+    const isSelected = !!j._selected;
+    const rowClass = (isSelected ? ' row-selected' : '') + (isConfigured ? ' row-configured' : '');
+    const statusBadge = isConfigured
+      ? `<span class="configured-badge"><span class="material-icons-outlined" style="font-size:11px;">verified</span>Configured</span>`
+      : `<span class="new-badge"><span class="material-icons-outlined" style="font-size:11px;">fiber_new</span>New</span>`;
+    return `
+    <tr style="border-bottom:1px solid #E2E8F0;" class="${rowClass}">
+      <td style="padding:5px 6px; text-align:center;">
+        <input type="checkbox" class="select-cb" ${isSelected?'checked':''} onchange="tableJobs[${i}]._selected=this.checked; renderTableJobs();">
+      </td>
+      <td style="padding:5px 6px;"><input class="job-input" value="${j.source_schema}" onchange="tableJobs[${i}].source_schema=this.value"></td>
+      <td style="padding:5px 6px;">
+        <div style="display:flex; align-items:center; gap:6px;">
+          <input class="job-input" value="${j.source_table}" onchange="tableJobs[${i}].source_table=this.value" style="flex:1;">
+          ${statusBadge}
+        </div>
+      </td>
+      <td style="padding:5px 6px; text-align:center;">
+        <select class="job-select" onchange="tableJobs[${i}].load_type=this.value; renderTableJobs();">
+          <option value="full" ${j.load_type==='full'?'selected':''}>Full</option>
+          <option value="incremental" ${j.load_type==='incremental'?'selected':''}>Incremental</option>
+        </select>
+      </td>
+      <td style="padding:5px 6px;"><input class="job-input" value="${j.incremental_column||''}" placeholder="${j.load_type==='incremental'?'e.g. updated_at':'-'}" ${j.load_type==='full'?'disabled':''} onchange="tableJobs[${i}].incremental_column=this.value"></td>
+      <td style="padding:5px 6px;"><input class="job-input" value="${j.primary_key||''}" placeholder="e.g. id" onchange="tableJobs[${i}].primary_key=this.value"></td>
+      <td style="padding:5px 6px; text-align:center;">
+        ${(j.pii_columns && j.pii_columns.length)
+          ? `<span style="background:#FDE8E8; color:#C0392B; padding:2px 8px; border-radius:10px; font-size:0.72rem; font-weight:600; cursor:pointer;" onclick="openPiiModal(${i})" title="${j.pii_columns.join(', ')}">${j.pii_columns.length} PII</span>`
+          : `<button class="btn btn-sm" onclick="detectPii(${i})" style="padding:3px 8px; font-size:0.72rem; background:#F7FAFC; border:1px solid #E2E8F0;">
+              <span class="material-icons-outlined" style="font-size:12px; vertical-align:middle;">shield</span> Detect
+            </button>`
+        }
+      </td>
+      <td style="padding:5px 6px; text-align:center;">
+        <select class="job-select" onchange="tableJobs[${i}].engine=this.value" style="font-size:0.72rem; padding:3px 6px;">
+          <option value="pandas" ${(j.engine||'pandas')==='pandas'?'selected':''}>&#9889; Pandas</option>
+          <option value="spark" ${j.engine==='spark'?'selected':''}>&#128293; Spark</option>
+        </select>
+      </td>
+      <td style="padding:5px 6px; text-align:center;"><span class="layer-chip layer-raw">${rawS}</span></td>
+      <td style="padding:5px 6px; text-align:center;"><span class="layer-chip layer-bronze">${bronzeS}</span></td>
+      <td style="padding:5px 6px; text-align:center;"><span class="layer-chip layer-silver">${silverS}</span></td>
+      <td style="padding:5px 6px; text-align:center;">
+        <label class="switch" style="transform:scale(0.75);">
+          <input type="checkbox" ${j.enabled?'checked':''} onchange="tableJobs[${i}].enabled=this.checked">
+          <span class="slider"></span>
+        </label>
+      </td>
+      <td style="padding:5px 6px; text-align:center;">
+        <span class="material-icons-outlined" style="font-size:16px; cursor:pointer; color:#A0AEC0;" onclick="tableJobs.splice(${i},1); renderTableJobs();" title="Remove">delete</span>
+      </td>
+    </tr>
+  `}).join('');
+  updateSelectionBar();
+}
+
+function addTableJob(srcSchema, srcTable, configured) {
+  const rawS = document.getElementById('layerRaw').value.trim().toUpperCase() || 'RAW';
+  const bronzeS = document.getElementById('layerBronze').value.trim().toUpperCase() || 'BRONZE';
+  const silverS = document.getElementById('layerSilver').value.trim().toUpperCase() || 'SILVER';
+  tableJobs.push({
+    source_schema: srcSchema || 'dbo', source_table: srcTable || '',
+    load_type: 'full', incremental_column: '', primary_key: '',
+    pii_columns: [],
+    engine: 'pandas',
+    raw_schema: rawS, bronze_schema: bronzeS, silver_schema: silverS,
+    enabled: true, schedule_cron: '', notes: '',
+    _selected: !!configured,
+    _configured: !!configured
+  });
+  renderTableJobs();
+}
+
+/* ═══════ Selection helpers ═══════ */
+function toggleSelectAll(checked) {
+  tableJobs.forEach(j => j._selected = checked);
+  renderTableJobs();
+}
+function selectAll() {
+  tableJobs.forEach(j => j._selected = true);
+  document.getElementById('selectAllCb').checked = true;
+  renderTableJobs();
+}
+function selectNone() {
+  tableJobs.forEach(j => j._selected = false);
+  document.getElementById('selectAllCb').checked = false;
+  renderTableJobs();
+}
+function selectConfigured() {
+  tableJobs.forEach(j => j._selected = !!j._configured);
+  renderTableJobs();
+}
+function selectNew() {
+  tableJobs.forEach(j => j._selected = !j._configured);
+  renderTableJobs();
+}
+function updateSelectionBar() {
+  const bar = document.getElementById('selectionBar');
+  if (!tableJobs.length) { bar.style.display = 'none'; return; }
+  bar.style.display = 'flex';
+  const selCount = tableJobs.filter(j => j._selected).length;
+  const confCount = tableJobs.filter(j => j._configured).length;
+  const newCount = tableJobs.filter(j => !j._configured).length;
+  document.getElementById('selCount').textContent = selCount;
+  document.getElementById('selTotal').textContent = tableJobs.length;
+  document.getElementById('selConfigured').textContent = confCount + ' already configured';
+  // Sync select-all checkbox
+  const allCb = document.getElementById('selectAllCb');
+  allCb.checked = selCount === tableJobs.length;
+  allCb.indeterminate = selCount > 0 && selCount < tableJobs.length;
+  // Update save button count
+  const saveBtnCount = document.getElementById('saveBtnCount');
+  if (saveBtnCount) saveBtnCount.textContent = selCount;
+  // Update hint
+  const hint = document.getElementById('selectionHint');
+  if (hint) {
+    if (selCount === 0) hint.innerHTML = '<span style="color:#E74C3C;">⚠ No tables selected — select tables to save</span>';
+    else hint.innerHTML = selCount + ' table(s) will be saved' + (newCount > 0 ? ' · <span style="color:#8A1F78;">' + newCount + ' new</span>' : '');
+  }
+}
+
+/* ═══════ Auto-discover tables from source ═══════ */
+async function autoDiscoverTables() {
+  const el = document.getElementById('discoverStatus');
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Discovering tables from source…</span>';
+  try {
+    // Get source connection ID
+    const sr = await fetch(`${API}/settings/${CID}/sources`);
+    const sources = await sr.json();
+    if (!sources || !sources.length) {
+      el.innerHTML = '<span style="color:#E74C3C">No source connections configured. Go to <a href="/settings" style="color:#D30E8C;">Settings</a> first.</span>';
+      return;
+    }
+    const c = pickSqlSource(sources);
+    if (!c) { el.innerHTML = '<span style="color:#E74C3C">No SQL source connection configured for this path. Go to <a href="/settings" style="color:#D30E8C;">Settings</a> first.</span>'; return; }
+    SRC_ID = c.source_id || '';
+    if (!SRC_ID) { el.innerHTML = '<span style="color:#E74C3C">Source connection has no ID.</span>'; return; }
+
+    const dr = await fetch(`${API}/settings/${CID}/source/${SRC_ID}/discover`);
+    if (!dr.ok) throw new Error('Discovery failed – test source connection in Settings first');
+    const data = await dr.json();
+    const tables = data.tables || [];
+    if (!tables.length) { el.innerHTML = '<span style="color:#F39C12">No tables discovered.</span>'; return; }
+    // Fetch assessment column metadata (PK, PI, incremental suggestions)
+    let assessCols = {};
+    try {
+      const ar = await fetch(`${API}/assessment/${CID}/${SRC_ID}/columns`);
+      if (ar.ok) assessCols = await ar.json();  // { "schema.table": { pk, pi_columns, suggested_pk, incremental_column } }
+    } catch (_) { /* assessment not run yet – proceed without */ }
+
+    const existing = new Set(tableJobs.map(j => j.source_schema + '.' + j.source_table));
+    // Fetch Snowflake configured tables if not already loaded
+    let sfConfigured = window._snowflakeConfigured || new Set();
+    if (!sfConfigured.size) {
+      try {
+        const cfr = await fetch(`${API}/settings/${CID}/configured-tables`);
+        if (cfr.ok) {
+          const cfd = await cfr.json();
+          sfConfigured = new Set((cfd.configured_tables || []).map(t => t.source_schema + '.' + t.source_table));
+          window._snowflakeConfigured = sfConfigured;
+        }
+      } catch (_) {}
+    }
+    let added = 0;
+    tables.forEach(t => {
+      const sn = t.schema_name || t.schema || t.table_schema || 'dbo';
+      const tn = t.table_name || t.table || t.name || '';
+      if (tn && !existing.has(sn + '.' + tn)) {
+        const isAlreadyMigrated = sfConfigured.has(sn + '.' + tn);
+        addTableJob(sn, tn, isAlreadyMigrated);
+        // Auto-fill from assessment
+        const key = `${sn}.${tn}`;
+        const meta = assessCols[key];
+        if (meta) {
+          const idx = tableJobs.length - 1;
+          tableJobs[idx].primary_key = meta.pk || meta.suggested_pk || '';
+          if (meta.incremental_column) {
+            tableJobs[idx].load_type = 'incremental';
+            tableJobs[idx].incremental_column = meta.incremental_column;
+          }
+        }
+        added++;
+      }
+    });
+    renderTableJobs();
+    const assessKeys = Object.keys(assessCols);
+    const assessNote = assessKeys.length ? ` Assessment data applied for ${assessKeys.length} tables.` : ' (Run Assessment first for auto-fill of PK & incremental columns.)';
+    el.innerHTML = `<span style="color:#2ECC71">&#10003; Discovered ${tables.length} tables, added ${added} new entries.${assessNote}</span>`;
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + (e.message || 'Failed to discover') + '</span>';
+  }
+}
+
+/* ═══════ Load existing job config from settings ═══════ */
+async function loadJobConfig() {
+  try {
+    const r = await fetch(`${API}/settings/${CID}`);
+    if (!r.ok) return;
+    const d = await r.json();
+    const mc = d.metadata_config;
+    if (mc) {
+      if (mc.layers && mc.layers.length >= 3) {
+        document.getElementById('layerRaw').value = mc.layers[0].schema_name || 'RAW';
+        document.getElementById('layerBronze').value = mc.layers[1].schema_name || 'BRONZE';
+        document.getElementById('layerSilver').value = mc.layers[2].schema_name || 'SILVER';
+      }
+      if (mc.table_jobs && mc.table_jobs.length) {
+        tableJobs = mc.table_jobs.map(j => ({ ...j, _selected: true, _configured: true }));
+      }
+    }
+
+    // Also check Snowflake MIGRATION_METADATA for actually migrated tables
+    try {
+      const cr = await fetch(`${API}/settings/${CID}/configured-tables`);
+      if (cr.ok) {
+        const cd = await cr.json();
+        const configuredSet = new Set((cd.configured_tables || []).map(t => t.source_schema + '.' + t.source_table));
+        // Mark any existing tableJobs that are in Snowflake as configured
+        tableJobs.forEach(j => {
+          if (configuredSet.has(j.source_schema + '.' + j.source_table)) {
+            j._configured = true;
+            j._selected = true;
+          }
+        });
+        // Store for auto-discover use
+        window._snowflakeConfigured = configuredSet;
+      }
+    } catch (_) { /* Snowflake not reachable – proceed with JSON only */ }
+
+    renderTableJobs();
+  } catch (e) { /* first run */ }
+}
+
+/* ═══════ Save job config back to settings ═══════ */
+async function saveJobConfig() {
+  const status = document.getElementById('statusMsg');
+  status.innerHTML = '<div class="alert alert-info">Saving job configuration…</div>';
+  try {
+    // Load current settings
+    const r = await fetch(`${API}/settings/${CID}`);
+    if (!r.ok) {
+      status.innerHTML = '<div class="alert alert-error">Settings not found. Configure Settings (step 1) first.</div>';
+      return;
+    }
+    const settings = await r.json();
+
+    // Update metadata_config with job data
+    const rawS  = document.getElementById('layerRaw').value.trim().toUpperCase() || 'RAW';
+    const bronzeS = document.getElementById('layerBronze').value.trim().toUpperCase() || 'BRONZE';
+    const silverS = document.getElementById('layerSilver').value.trim().toUpperCase() || 'SILVER';
+    const selectedJobs = tableJobs.filter(j => j._selected);
+    if (!selectedJobs.length) {
+      status.innerHTML = '<div class="alert alert-error">No tables selected. Check the boxes next to the tables you want to save.</div>';
+      return;
+    }
+    const jobs = selectedJobs.map(j => {
+      const { _selected, _configured, ...clean } = j;
+      return { ...clean, raw_schema: rawS, bronze_schema: bronzeS, silver_schema: silverS, pii_columns: j.pii_columns || [], engine: j.engine || 'pandas' };
+    });
+
+    settings.metadata_config = {
+      enabled: true,
+      layers: [
+        { schema_name: rawS, enabled: true, description: 'Landing zone – exact copy from source' },
+        { schema_name: bronzeS, enabled: true, description: 'Cleansed, typed, deduped' },
+        { schema_name: silverS, enabled: true, description: 'Business-ready, conformed, enriched' },
+      ],
+      table_jobs: jobs,
+    };
+
+    const sr = await fetch(`${API}/settings/${CID}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(settings)
+    });
+    if (sr.ok) {
+      // Mark saved jobs as configured
+      selectedJobs.forEach(j => { j._configured = true; });
+      renderTableJobs();
+      const jobCount = selectedJobs.filter(j => j.enabled).length;
+      status.innerHTML = `<div class="alert alert-success">&#10003; Job configuration saved — ${jobCount} enabled table job(s) out of ${selectedJobs.length} selected.</div>`;
+    } else {
+      const err = await sr.json().catch(() => ({}));
+      status.innerHTML = '<div class="alert alert-error">Failed to save: ' + parseError(err) + '</div>';
+    }
+  } catch (err) {
+    status.innerHTML = '<div class="alert alert-error">Network error — could not save.</div>';
+  }
+}
+
+/* ═══════ Create Job Creation ═══════ */
+async function createJobCreation() {
+  const status = document.getElementById('statusMsg');
+  const enabledJobs = tableJobs.filter(j => j.enabled);
+  if (!enabledJobs.length) {
+    status.innerHTML = '<div class="alert alert-error">No enabled table jobs. Add tables and enable them first.</div>';
+    return;
+  }
+
+  // Save first
+  await saveJobConfig();
+
+  status.innerHTML = '<div class="alert alert-info"><span class="spinner"></span> Creating migration jobs…</div>';
+  try {
+    // Trigger data migration run with the configured jobs
+    const rawS  = document.getElementById('layerRaw').value.trim().toUpperCase() || 'RAW';
+    const bronzeS = document.getElementById('layerBronze').value.trim().toUpperCase() || 'BRONZE';
+    const silverS = document.getElementById('layerSilver').value.trim().toUpperCase() || 'SILVER';
+
+    // Get source connection
+    const sr = await fetch(`${API}/settings/${CID}/sources`);
+    const sources = await sr.json();
+    if (!sources || !sources.length) {
+      status.innerHTML = '<div class="alert alert-error">No source connection. Configure in <a href="/settings">Settings</a> first.</div>';
+      return;
+    }
+    const srcConn = pickSqlSource(sources);
+    if (!srcConn) {
+      status.innerHTML = '<div class="alert alert-error">No SQL source connection configured for this path. Go to <a href="/settings">Settings</a> first.</div>';
+      return;
+    }
+    const srcId = srcConn.source_id || '';
+
+    const payload = {
+      source_id: srcId,
+      tables: enabledJobs.map(j => ({
+        source_schema: j.source_schema,
+        source_table: j.source_table,
+        load_type: j.load_type || 'full',
+        incremental_column: j.incremental_column || null,
+        primary_key: j.primary_key || null,
+        pii_columns: j.pii_columns || [],
+        engine: j.engine || 'pandas',
+        raw_schema: rawS,
+        bronze_schema: bronzeS,
+        silver_schema: silverS,
+      }))
+    };
+
+    const r = await fetch(`${API}/data-migration/${CID}/run`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload)
+    });
+    if (r.ok) {
+      const d = await r.json();
+      const runId = d.run_id || d.id || '';
+      status.innerHTML = `<div class="alert alert-success">&#10003; Job created successfully! Run ID: <strong>${runId}</strong><br>
+        <a href="/data-migration" style="color:#D30E8C; font-weight:600;">Go to Data Migration →</a> to monitor progress.</div>`;
+    } else {
+      const err = await r.json().catch(() => ({}));
+      status.innerHTML = '<div class="alert alert-error">Failed to create job: ' + parseError(err) + '</div>';
+    }
+  } catch (err) {
+    status.innerHTML = '<div class="alert alert-error">Network error: ' + err.message + '</div>';
+  }
+}
+
+/* ═══════ PII Column Detection ═══════ */
+let _piiJobIdx = -1;       // which tableJobs[i] the modal is editing
+let _piiColumns = [];      // all columns fetched for the table
+
+async function detectPii(idx) {
+  _piiJobIdx = idx;
+  const j = tableJobs[idx];
+
+  // Ensure we have SRC_ID
+  if (!SRC_ID) {
+    try {
+      const sr = await fetch(`${API}/settings/${CID}/sources`);
+      const sources = await sr.json();
+      const c = pickSqlSource(sources);
+      if (c) SRC_ID = c.source_id || '';
+    } catch(_){}
+  }
+  if (!SRC_ID) {
+    alert('No source connection found. Configure in Settings first.');
+    return;
+  }
+  openPiiModal(idx);
+}
+
+async function openPiiModal(idx) {
+  _piiJobIdx = idx;
+  const j = tableJobs[idx];
+  const overlay = document.getElementById('piiOverlay');
+  overlay.classList.add('active');
+  document.getElementById('piiModalSubtitle').textContent = `${j.source_schema}.${j.source_table}`;
+  document.getElementById('piiModalStatus').innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Fetching columns & detecting PII…</span>';
+  document.getElementById('piiModalContent').innerHTML = '';
+  document.getElementById('piiSaveStatus').textContent = '';
+
+  // Ensure SRC_ID
+  if (!SRC_ID) {
+    try {
+      const sr = await fetch(`${API}/settings/${CID}/sources`);
+      const sources = await sr.json();
+      const c = pickSqlSource(sources);
+      if (c) SRC_ID = c.source_id || '';
+    } catch(_){}
+  }
+
+  try {
+    const url = `${API}/settings/${CID}/source/${SRC_ID}/table-columns?schema=${encodeURIComponent(j.source_schema)}&table=${encodeURIComponent(j.source_table)}`;
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('Failed to fetch columns');
+    const data = await r.json();
+    _piiColumns = data.columns || [];
+
+    if (!_piiColumns.length) {
+      document.getElementById('piiModalStatus').innerHTML = '<span style="color:#F39C12">No columns found for this table.</span>';
+      return;
+    }
+
+    // Mark columns that are already saved as PII
+    const savedPii = new Set((j.pii_columns || []).map(c => c.toUpperCase()));
+    _piiColumns.forEach(c => {
+      if (savedPii.has(c.column_name.toUpperCase())) {
+        c.is_pii = true;
+        c.user_marked = true;
+      }
+    });
+
+    const piiCount = _piiColumns.filter(c => c.is_pii).length;
+    document.getElementById('piiModalStatus').innerHTML = piiCount > 0
+      ? `<span style="color:#E74C3C; font-weight:600;"><span class="material-icons-outlined" style="font-size:14px; vertical-align:middle;">warning</span> ${piiCount} PII column(s) detected out of ${_piiColumns.length} columns</span>`
+      : `<span style="color:#2ECC71; font-weight:600;">&#10003; No PII columns detected in ${_piiColumns.length} columns</span>`;
+
+    renderPiiColumns();
+  } catch(e) {
+    document.getElementById('piiModalStatus').innerHTML = `<span style="color:#E74C3C">&#10007; ${e.message}</span>`;
+  }
+}
+
+function renderPiiColumns() {
+  let h = '';
+  // Header row
+  h += `<div style="display:flex; align-items:center; padding:6px 0; border-bottom:2px solid #E2E8F0; font-weight:600; font-size:0.78rem; color:#4A5568; gap:12px;">
+    <div style="width:36px; text-align:center;">PII</div>
+    <div style="width:40px; text-align:center;">#</div>
+    <div style="flex:1;">Column Name</div>
+    <div style="width:120px;">Data Type</div>
+    <div style="width:160px;">PII Reason</div>
+  </div>`;
+
+  _piiColumns.forEach((c, i) => {
+    const checked = c.is_pii ? 'checked' : '';
+    const reasonColor = c.pii_reason
+      ? (c.pii_reason.includes('Credential') ? '#8E44AD' : c.pii_reason.includes('Financial') ? '#E67E22' : c.pii_reason.includes('Address') ? '#2980B9' : '#E74C3C')
+      : '#718096';
+    const bgColor = c.is_pii ? '#FFF5F5' : '';
+    h += `<div class="pii-col-row" style="background:${bgColor};" id="pii-row-${i}">
+      <div style="width:36px; text-align:center;">
+        <input type="checkbox" ${checked} onchange="togglePiiCol(${i}, this.checked)" style="cursor:pointer;">
+      </div>
+      <div style="width:40px; text-align:center; color:#A0AEC0; font-size:0.75rem;">${c.ordinal}</div>
+      <div style="flex:1; font-weight:500;">
+        <code style="font-size:0.78rem; padding:2px 6px; border-radius:4px; background:${c.is_pii ? '#FDE8E8' : '#EDF2F7'};">${c.column_name}</code>
+      </div>
+      <div style="width:120px; font-size:0.75rem; color:#718096; font-family:monospace;">${c.data_type}${c.max_length ? '('+c.max_length+')' : ''}</div>
+      <div style="width:160px;">
+        ${c.pii_reason
+          ? `<span class="pii-badge pii-badge-yes"><span class="material-icons-outlined" style="font-size:11px; vertical-align:middle;">warning</span> ${c.pii_reason}</span>`
+          : `<span class="pii-badge pii-badge-no">—</span>`
+        }
+      </div>
+    </div>`;
+  });
+  document.getElementById('piiModalContent').innerHTML = h;
+
+  // Update select-all checkbox state
+  const allChecked = _piiColumns.length > 0 && _piiColumns.every(c => c.is_pii);
+  document.getElementById('piiSelectAll').checked = allChecked;
+}
+
+function togglePiiCol(idx, checked) {
+  _piiColumns[idx].is_pii = checked;
+  // Update row visual
+  const row = document.getElementById(`pii-row-${idx}`);
+  if (row) row.style.background = checked ? '#FFF5F5' : '';
+  // Update code tag background
+  const code = row?.querySelector('code');
+  if (code) code.style.background = checked ? '#FDE8E8' : '#EDF2F7';
+  // Update summary
+  const piiCount = _piiColumns.filter(c => c.is_pii).length;
+  document.getElementById('piiModalStatus').innerHTML = piiCount > 0
+    ? `<span style="color:#E74C3C; font-weight:600;"><span class="material-icons-outlined" style="font-size:14px; vertical-align:middle;">warning</span> ${piiCount} PII column(s) selected out of ${_piiColumns.length} columns</span>`
+    : `<span style="color:#2ECC71; font-weight:600;">&#10003; No PII columns selected</span>`;
+}
+
+function toggleAllPii(checked) {
+  _piiColumns.forEach((c, i) => {
+    c.is_pii = checked;
+  });
+  renderPiiColumns();
+  const piiCount = _piiColumns.filter(c => c.is_pii).length;
+  document.getElementById('piiModalStatus').innerHTML = piiCount > 0
+    ? `<span style="color:#E74C3C; font-weight:600;">${piiCount} PII column(s) selected</span>`
+    : `<span style="color:#2ECC71; font-weight:600;">&#10003; No PII columns selected</span>`;
+}
+
+function markNoPii() {
+  _piiColumns.forEach(c => c.is_pii = false);
+  renderPiiColumns();
+  document.getElementById('piiModalStatus').innerHTML = '<span style="color:#2ECC71; font-weight:600;">&#10003; Marked as no PII columns</span>';
+  // Auto-save
+  savePiiConfig();
+}
+
+async function savePiiConfig() {
+  const j = tableJobs[_piiJobIdx];
+  const piiCols = _piiColumns.filter(c => c.is_pii).map(c => c.column_name);
+  const el = document.getElementById('piiSaveStatus');
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Saving…</span>';
+
+  // Update local job config
+  j.pii_columns = piiCols;
+
+  try {
+    const r = await fetch(`${API}/settings/${CID}/pii-config`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        schema_name: j.source_schema,
+        table_name: j.source_table,
+        pii_columns: piiCols,
+      })
+    });
+    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(parseError(e)); }
+    const d = await r.json();
+    el.innerHTML = `<span style="color:#2ECC71">&#10003; ${d.message}</span>`;
+    // Re-render the table jobs so the PII badge updates
+    renderTableJobs();
+  } catch(e) {
+    el.innerHTML = `<span style="color:#E74C3C">&#10007; ${e.message}</span>`;
+  }
+}
+
+function closePiiModal() {
+  document.getElementById('piiOverlay').classList.remove('active');
+  _piiJobIdx = -1;
+  _piiColumns = [];
+}
+
+document.addEventListener('DOMContentLoaded', () => { loadJobConfig(); });
+</script>
+{% endif %}
+{% endblock %}

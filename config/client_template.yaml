@@ -1,0 +1,89 @@
+# Configuration Template for New Clients
+# Copy this file and customize for each client migration project.
+
+client:
+  id: "{{CLIENT_ID}}"
+  name: "{{CLIENT_NAME}}"
+  description: ""
+  tags:
+    team: ""
+    priority: "medium"
+
+# ─── Snowflake Target Environment ─────────────────────────────────
+snowflake:
+  account: "{{SNOWFLAKE_ACCOUNT}}"
+  cloud: "aws"          # aws | azure | gcp
+  region: "us-east-1"
+  edition: "enterprise" # standard | enterprise | business_critical
+  user: "{{SF_USER}}"
+  password: "{{SF_PASSWORD}}"  # Use secrets manager in production
+  role: "SYSADMIN"
+  is_trial: false
+
+  warehouses:
+    - name: "{{CLIENT_ID}}_MIGRATION_WH"
+      size: "Medium"
+      auto_suspend_seconds: 300
+      auto_resume: true
+      min_cluster_count: 1
+      max_cluster_count: 2
+      scaling_policy: "STANDARD"
+
+  roles:
+    - role_name: "{{CLIENT_ID}}_MIGRATION_ROLE"
+      parent_role: "SYSADMIN"
+      granted_privileges:
+        - "ALL"
+
+  databases:
+    - "{{CLIENT_ID}}_DB"
+
+  schemas:
+    - database_name: "{{CLIENT_ID}}_DB"
+      schema_name: "RAW"
+      managed_access: false
+    - database_name: "{{CLIENT_ID}}_DB"
+      schema_name: "STAGING"
+      managed_access: false
+    - database_name: "{{CLIENT_ID}}_DB"
+      schema_name: "CURATED"
+      managed_access: true
+
+  stages:
+    - name: "{{CLIENT_ID}}_LOAD_STAGE"
+      stage_type: "INTERNAL"
+
+# ─── Source Database ───────────────────────────────────────────────
+source:
+  source_id: "{{SOURCE_ID}}"
+  source_type: "sql_server"  # sql_server | azure_sql | mysql
+  host: "{{SOURCE_HOST}}"
+  port: 1433
+  database: "{{SOURCE_DB}}"
+  username: "{{SOURCE_USER}}"
+  password: "{{SOURCE_PASSWORD}}"
+  use_ssl: false
+
+# ─── Migration Settings ───────────────────────────────────────────
+migration:
+  mode: "full_load"       # full_load | incremental | cdc
+  engine: "snowpark"      # snowpark | spark
+  parallel_threads: 4
+  batch_size: 100000
+  max_retries: 3
+
+# ─── Validation Settings ──────────────────────────────────────────
+validation:
+  run_row_count: true
+  run_checksum: true
+  run_schema_compare: true
+  custom_rules: []
+
+# ─── Alerts ───────────────────────────────────────────────────────
+alerts:
+  channel: "email"        # email | teams | both
+  recipients:
+    - "admin@company.com"
+  on_failure: true
+  on_completion: true
+  on_warning: false

@@ -1,0 +1,218 @@
+# ══════════════════════════════════════════════════════════════════
+# Central Migration-Path Registry
+# ══════════════════════════════════════════════════════════════════
+# Single source of truth for every source type, destination type, and
+# migration path the platform supports. Routing, navigation, page
+# visibility, connection fields, and type-mapping selection are all
+# driven from this file — no hardcoding in the app.
+#
+#   sourceType       e.g. "snowflake"
+#   destinationType  e.g. "fabric"
+#   migrationPath    e.g. "snowflake_to_fabric"
+#
+# Adding a new path = add an entry here (+ a type-mapping file). The
+# existing "sql_to_snowflake" path is the default and must never be
+# broken by additions.
+# ══════════════════════════════════════════════════════════════════
+
+# ── Source systems ────────────────────────────────────────────────
+sources:
+  sql_server:
+    label: "SQL Server"
+    icon: "storage"
+    category: "relational"
+  azure_sql:
+    label: "Azure SQL"
+    icon: "storage"
+    category: "relational"
+  mysql:
+    label: "MySQL"
+    icon: "storage"
+    category: "relational"
+  snowflake:
+    label: "Snowflake"
+    icon: "ac_unit"
+    category: "cloud_dw"
+  azure_synapse:
+    label: "Azure Synapse Analytics"
+    icon: "hub"
+    category: "cloud_dw"
+
+# ── Destination systems ───────────────────────────────────────────
+destinations:
+  snowflake:
+    label: "Snowflake"
+    icon: "ac_unit"
+  fabric:
+    label: "Microsoft Fabric"
+    icon: "hexagon"
+
+# ── Migration paths ───────────────────────────────────────────────
+migration_paths:
+
+  # ── EXISTING default path (SQL databases → Snowflake) ──
+  sql_to_snowflake:
+    label: "SQL → Snowflake"
+    description: "Migrate SQL Server / Azure SQL / MySQL databases into Snowflake."
+    source_types: ["sql_server", "azure_sql", "mysql"]
+    destination_type: "snowflake"
+    default: true
+    indicator:
+      source_label: "SQL Server"
+      source_icon: "storage"
+      dest_label: "Snowflake"
+      dest_icon: "ac_unit"
+    # Pages visible in the left nav for this path (order preserved)
+    visible_pages:
+      - "/dashboard"
+      - "/settings"
+      - "/assessment"
+      - "/job-configuration"
+      - "/scheduler"
+      - "/conversion"
+      - "/data-migration"
+      - "/validation"
+      - "/monitoring"
+      - "/cost-governance"
+      - "/reports"
+      - "/data-modeling"
+    type_mapping_file: "type_mappings.yaml"
+    features:
+      snowflake_metadata_discovery: false
+      fabric_validation: false
+
+  # ── NEW path (Snowflake → Microsoft Fabric) ──
+  snowflake_to_fabric:
+    label: "Snowflake → Microsoft Fabric"
+    description: "Migrate Snowflake databases/schemas/tables/views into a Microsoft Fabric Lakehouse."
+    source_types: ["snowflake"]
+    destination_type: "fabric"
+    default: false
+    indicator:
+      source_label: "Snowflake"
+      source_icon: "ac_unit"
+      dest_label: "Microsoft Fabric"
+      dest_icon: "hexagon"
+    # Full feature parity with sql_to_snowflake — every module replicated
+    # with a Fabric-native equivalent.
+    visible_pages:
+      - "/dashboard"
+      - "/settings"
+      - "/assessment"
+      - "/job-configuration"
+      - "/scheduler"
+      - "/conversion"
+      - "/data-migration"
+      - "/validation"
+      - "/monitoring"
+      - "/cost-governance"
+      - "/reports"
+      - "/data-modeling"
+    type_mapping_file: "snowflake_to_fabric_type_mappings.yaml"
+    features:
+      snowflake_metadata_discovery: true
+      fabric_validation: true
+      medallion: true
+    # Medallion layer topology for this path. Bronze/Silver are Delta
+    # Lakehouses; Gold is a T-SQL Warehouse. Only Bronze is migrated as
+    # data; Silver/Gold are rebuilt natively in Fabric.
+    layers:
+      bronze:
+        item_type: "lakehouse"
+        migrated: true          # data physically moved from Snowflake
+        default_source_schemas: ["RAW", "BRONZE"]   # RAW folded into Bronze
+      silver:
+        item_type: "lakehouse"
+        migrated: false         # rebuilt in Fabric (Spark notebook)
+      gold:
+        item_type: "warehouse"
+        migrated: false         # rebuilt in Fabric (T-SQL)
+
+  # ── NEW path (Azure Synapse Analytics → Microsoft Fabric) ──
+  synapse_to_fabric:
+    label: "Azure Synapse Analytics → Microsoft Fabric"
+    description: "Migrate Azure Synapse Analytics (dedicated/serverless SQL pools) into a Microsoft Fabric Lakehouse."
+    source_types: ["azure_synapse"]
+    destination_type: "fabric"
+    default: false
+    indicator:
+      source_label: "Azure Synapse Analytics"
+      source_icon: "hub"
+      dest_label: "Microsoft Fabric"
+      dest_icon: "hexagon"
+    # Full feature parity with the other paths — every module works
+    # identically, dispatching to Synapse-specific connectors under the hood.
+    visible_pages:
+      - "/dashboard"
+      - "/settings"
+      - "/assessment"
+      - "/job-configuration"
+      - "/scheduler"
+      - "/conversion"
+      - "/data-migration"
+      - "/validation"
+      - "/monitoring"
+      - "/cost-governance"
+      - "/reports"
+      - "/data-modeling"
+    type_mapping_file: "synapse_to_fabric_type_mappings.yaml"
+    features:
+      snowflake_metadata_discovery: true
+      fabric_validation: true
+      medallion: true
+    layers:
+      bronze:
+        item_type: "lakehouse"
+        migrated: true
+        default_source_schemas: ["dbo", "staging"]
+      silver:
+        item_type: "lakehouse"
+        migrated: false
+      gold:
+        item_type: "warehouse"
+        migrated: false
+
+  # ── NEW path (SQL Server / Azure SQL → Microsoft Fabric) ──
+  sqlserver_to_fabric:
+    label: "SQL Server → Microsoft Fabric"
+    description: "Migrate SQL Server / Azure SQL databases into a Microsoft Fabric Lakehouse."
+    source_types: ["sql_server", "azure_sql"]
+    destination_type: "fabric"
+    default: false
+    indicator:
+      source_label: "SQL Server"
+      source_icon: "storage"
+      dest_label: "Microsoft Fabric"
+      dest_icon: "hexagon"
+    # Full feature parity with the other Fabric-destination paths — reuses
+    # the same generic T-SQL connector/type-mapping as Azure Synapse since
+    # SQL Server / Azure SQL report identical INFORMATION_SCHEMA/sys.* metadata.
+    visible_pages:
+      - "/dashboard"
+      - "/settings"
+      - "/assessment"
+      - "/job-configuration"
+      - "/scheduler"
+      - "/conversion"
+      - "/data-migration"
+      - "/validation"
+      - "/monitoring"
+      - "/cost-governance"
+      - "/reports"
+      - "/data-modeling"
+    type_mapping_file: "synapse_to_fabric_type_mappings.yaml"
+    features:
+      snowflake_metadata_discovery: true
+      fabric_validation: true
+      medallion: true
+    layers:
+      bronze:
+        item_type: "lakehouse"
+        migrated: true
+        default_source_schemas: ["dbo"]
+      silver:
+        item_type: "lakehouse"
+        migrated: false
+      gold:
+        item_type: "warehouse"
+        migrated: false

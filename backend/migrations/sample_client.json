@@ -1,0 +1,96 @@
+{
+  "client_id": "sample_client",
+  "client_name": "Sample Corporation",
+  "description": "Demo migration from SQL Server to Snowflake",
+  "snowflake_env": {
+    "client_id": "sample_client",
+    "account": "xy12345.us-east-1",
+    "cloud": "aws",
+    "region": "us-east-1",
+    "edition": "enterprise",
+    "user": "MIGRATION_USER",
+    "password": "REPLACE_ME",
+    "role": "SYSADMIN",
+    "warehouses": [
+      {
+        "name": "MIGRATION_WH",
+        "size": "Medium",
+        "auto_suspend_seconds": 300,
+        "auto_resume": true,
+        "min_cluster_count": 1,
+        "max_cluster_count": 2,
+        "scaling_policy": "STANDARD"
+      }
+    ],
+    "roles": [
+      {
+        "role_name": "MIGRATION_ROLE",
+        "parent_role": "SYSADMIN",
+        "granted_privileges": ["ALL"]
+      }
+    ],
+    "databases": ["SAMPLE_DB"],
+    "schemas": [
+      {
+        "database_name": "SAMPLE_DB",
+        "schema_name": "RAW",
+        "managed_access": false,
+        "tags": { "env": "migration" }
+      },
+      {
+        "database_name": "SAMPLE_DB",
+        "schema_name": "STAGING",
+        "managed_access": false,
+        "tags": { "env": "migration" }
+      }
+    ],
+    "stages": [
+      {
+        "name": "MIGRATION_STAGE",
+        "stage_type": "INTERNAL"
+      }
+    ],
+    "is_trial": false
+  },
+  "sources": [
+    {
+      "connection": {
+        "client_id": "sample_client",
+        "source_id": "src_sqlserver_01",
+        "source_type": "sql_server",
+        "host": "sqlserver.example.com",
+        "port": 1433,
+        "database": "AdventureWorks",
+        "username": "sa",
+        "password": "REPLACE_ME",
+        "use_ssl": false
+      },
+      "selected_tables": [
+        {
+          "schema_name": "Sales",
+          "table_name": "SalesOrderHeader",
+          "include": true,
+          "cdc_mode": "none"
+        },
+        {
+          "schema_name": "Sales",
+          "table_name": "SalesOrderDetail",
+          "include": true,
+          "cdc_mode": "none"
+        },
+        {
+          "schema_name": "Person",
+          "table_name": "Person",
+          "include": true,
+          "cdc_mode": "none"
+        }
+      ]
+    }
+  ],
+  "current_step": "settings",
+  "is_active": true,
+  "tags": {
+    "team": "data-engineering",
+    "priority": "high"
+  }
+}

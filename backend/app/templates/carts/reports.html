@@ -1,0 +1,570 @@
+{% extends "layout.html" %}
+
+{% block content %}
+<div class="cart-header">
+  <h1>
+    <span class="step-num">{{ step }}</span>
+    Reports
+  </h1>
+  <p>View interactive migration dashboards, filter by date range, and download reports in Excel &amp; PDF</p>
+</div>
+
+<!-- ═══════ Filters ═══════ -->
+<div class="card" style="display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap;">
+  <div class="form-group" style="margin:0;">
+    <label style="font-size:0.78rem;">From Date</label>
+    <input type="date" id="fFrom" style="padding:6px 10px; font-size:0.84rem;">
+  </div>
+  <div class="form-group" style="margin:0;">
+    <label style="font-size:0.78rem;">To Date</label>
+    <input type="date" id="fTo" style="padding:6px 10px; font-size:0.84rem;">
+  </div>
+  <div class="form-group" style="margin:0;">
+    <label style="font-size:0.78rem;">Status</label>
+    <select id="fStatus" style="padding:6px 10px; font-size:0.84rem;">
+      <option value="">All</option>
+      <option value="COMPLETED">Completed</option>
+      <option value="FAILED">Failed</option>
+      <option value="RUNNING">Running</option>
+    </select>
+  </div>
+  <div class="form-group" style="margin:0;">
+    <label style="font-size:0.78rem;">Source Table</label>
+    <input type="text" id="fTable" placeholder="Search…" style="padding:6px 10px; font-size:0.84rem; width:140px;">
+  </div>
+  <button class="btn btn-primary" onclick="loadReport()" style="height:36px;">
+    <span class="material-icons-outlined" style="font-size:15px">search</span> Generate Report
+  </button>
+  <button class="btn" onclick="setQuickRange(7)" style="height:36px; font-size:0.78rem; padding:6px 12px;">Last 7 days</button>
+  <button class="btn" onclick="setQuickRange(30)" style="height:36px; font-size:0.78rem; padding:6px 12px;">Last 30 days</button>
+  <button class="btn" onclick="setQuickRange(90)" style="height:36px; font-size:0.78rem; padding:6px 12px;">Last 90 days</button>
+  <div style="flex:1;"></div>
+  <button class="btn btn-success" onclick="downloadExcel()" style="height:36px;">
+    <span class="material-icons-outlined" style="font-size:15px">table_chart</span> Excel
+  </button>
+  <button class="btn" onclick="downloadPDF()" style="height:36px; background:#E74C3C; color:#fff;">
+    <span class="material-icons-outlined" style="font-size:15px">picture_as_pdf</span> PDF
+  </button>
+</div>
+
+<div id="loadingBar" style="display:none; text-align:center; padding:20px;">
+  <span class="spinner"></span> <span style="color:#D30E8C; font-size:0.9rem;">Loading report data…</span>
+</div>
+
+<!-- ═══════ KPI Cards ═══════ -->
+<div id="kpiSection" style="display:none;">
+  <div class="rpt-tabs-bar">
+    <button class="rpt-tab-btn active" data-tab="overview" onclick="rptSwitchTab('overview')">
+      <span class="material-icons-outlined" style="font-size:16px;">dashboard</span> Overview
+    </button>
+    <button class="rpt-tab-btn" data-tab="tables" onclick="rptSwitchTab('tables')">
+      <span class="material-icons-outlined" style="font-size:16px;">grid_on</span> Per-Table Summary
+    </button>
+    <button class="rpt-tab-btn" data-tab="detail" onclick="rptSwitchTab('detail')">
+      <span class="material-icons-outlined" style="font-size:16px;">list_alt</span> Migration Detail
+    </button>
+    <button class="rpt-tab-btn" data-tab="sched" onclick="rptSwitchTab('sched')">
+      <span class="material-icons-outlined" style="font-size:16px;">schedule</span> Schedule History
+    </button>
+  </div>
+
+  <div class="rpt-tab-panel" data-panel="overview">
+  <div class="rpt-kpi-grid">
+    <div class="rpt-kpi"><div class="rpt-kpi-icon" style="background:#DBEAFE;"><span class="material-icons-outlined" style="color:#1E3A8A">assignment</span></div><div><div class="rpt-kpi-val" id="kTotalJobs">0</div><div class="rpt-kpi-lbl">Total Jobs</div></div></div>
+    <div class="rpt-kpi"><div class="rpt-kpi-icon" style="background:#D1FAE5;"><span class="material-icons-outlined" style="color:#065F46">check_circle</span></div><div><div class="rpt-kpi-val" style="color:#2ECC71" id="kCompleted">0</div><div class="rpt-kpi-lbl">Completed</div></div></div>
+    <div class="rpt-kpi"><div class="rpt-kpi-icon" style="background:#FEE2E2;"><span class="material-icons-outlined" style="color:#991B1B">error</span></div><div><div class="rpt-kpi-val" style="color:#E74C3C" id="kFailed">0</div><div class="rpt-kpi-lbl">Failed</div></div></div>
+    <div class="rpt-kpi"><div class="rpt-kpi-icon" style="background:#FEF3C7;"><span class="material-icons-outlined" style="color:#92400E">hourglass_top</span></div><div><div class="rpt-kpi-val" style="color:#F39C12" id="kRunning">0</div><div class="rpt-kpi-lbl">Running</div></div></div>
+    <div class="rpt-kpi"><div class="rpt-kpi-icon" style="background:#EDE9FE;"><span class="material-icons-outlined" style="color:#5B21B6">swap_vert</span></div><div><div class="rpt-kpi-val" id="kRows">0</div><div class="rpt-kpi-lbl">Rows Migrated</div></div></div>
+    <div class="rpt-kpi"><div class="rpt-kpi-icon" style="background:#FCE7F3;"><span class="material-icons-outlined" style="color:#9D174D">speed</span></div><div><div class="rpt-kpi-val" id="kAvgTime">0s</div><div class="rpt-kpi-lbl">Avg Duration</div></div></div>
+    <div class="rpt-kpi"><div class="rpt-kpi-icon" style="background:#CCFBF1;"><span class="material-icons-outlined" style="color:#0F766E">table_chart</span></div><div><div class="rpt-kpi-val" id="kTables">0</div><div class="rpt-kpi-lbl">Unique Tables</div></div></div>
+    <div class="rpt-kpi"><div class="rpt-kpi-icon" style="background:#F0F4FF;"><span class="material-icons-outlined" style="color:#D30E8C">percent</span></div><div><div class="rpt-kpi-val" id="kRate">0%</div><div class="rpt-kpi-lbl">Success Rate</div></div></div>
+  </div>
+
+  <!-- Success Rate Progress Bar -->
+  <div class="card" style="margin-top:14px;">
+    <h3 style="margin:0 0 8px; font-size:0.88rem;">
+      <span class="material-icons-outlined" style="font-size:16px; vertical-align:middle; color:#D30E8C;">trending_up</span>
+      Overall Success Rate
+    </h3>
+    <div class="progress-outer">
+      <div class="progress-inner" id="successBar" style="width:0%;"></div>
+    </div>
+    <div style="display:flex; justify-content:space-between; font-size:0.76rem; color:#718096; margin-top:4px;">
+      <span id="successBarLabel">0%</span>
+      <span id="successBarDetail">0 / 0 jobs completed</span>
+    </div>
+  </div>
+
+  <!-- ═══════ Charts Row ═══════ -->
+  <div style="display:grid; grid-template-columns:1fr 1fr; gap:14px; margin-top:14px;">
+    <!-- Status Donut -->
+    <div class="card">
+      <h3 style="margin:0 0 10px; font-size:0.88rem;">
+        <span class="material-icons-outlined" style="font-size:16px; vertical-align:middle; color:#E67E22;">donut_large</span>
+        Status Distribution
+      </h3>
+      <div style="max-width:260px; margin:auto;">
+        <canvas id="chartStatus"></canvas>
+      </div>
+    </div>
+    <!-- Layer Donut -->
+    <div class="card">
+      <h3 style="margin:0 0 10px; font-size:0.88rem;">
+        <span class="material-icons-outlined" style="font-size:16px; vertical-align:middle; color:#8B5CF6;">layers</span>
+        Layer Distribution
+      </h3>
+      <div style="max-width:260px; margin:auto;">
+        <canvas id="chartLayer"></canvas>
+      </div>
+    </div>
+  </div>
+
+  <!-- Daily Trend -->
+  <div class="card" style="margin-top:14px;">
+    <h3 style="margin:0 0 10px; font-size:0.88rem;">
+      <span class="material-icons-outlined" style="font-size:16px; vertical-align:middle; color:#2ECC71;">show_chart</span>
+      Daily Migration Trend
+    </h3>
+    <canvas id="chartTrend" style="max-height:280px;"></canvas>
+  </div>
+
+  <!-- Rows per Day Bar -->
+  <div class="card" style="margin-top:14px;">
+    <h3 style="margin:0 0 10px; font-size:0.88rem;">
+      <span class="material-icons-outlined" style="font-size:16px; vertical-align:middle; color:#3B82F6;">bar_chart</span>
+      Rows Migrated per Day
+    </h3>
+    <canvas id="chartRowsBar" style="max-height:240px;"></canvas>
+  </div>
+  </div> <!-- /panel: overview -->
+
+  <div class="rpt-tab-panel" data-panel="tables" style="display:none;">
+  <!-- ═══════ Per-Table Summary ═══════ -->
+  <div class="card" style="margin-top:14px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <h3 style="margin:0; font-size:0.88rem;">
+        <span class="material-icons-outlined" style="font-size:16px; vertical-align:middle; color:#D30E8C;">grid_on</span>
+        Per-Table Summary
+      </h3>
+      <span id="tblCount" style="font-size:0.76rem; color:#A0AEC0;"></span>
+    </div>
+    <div style="overflow-x:auto;">
+      <table class="rpt-tbl" id="tableSummaryTbl">
+        <thead>
+          <tr>
+            <th>Table</th>
+            <th style="text-align:center;">Total Runs</th>
+            <th style="text-align:center;">Total Rows</th>
+            <th style="text-align:center;">Last Status</th>
+          </tr>
+        </thead>
+        <tbody id="tableSummaryBody"></tbody>
+      </table>
+    </div>
+    <p id="noTableMsg" style="color:#718096; font-size:0.82rem; display:none;">No table data available.</p>
+    <div id="tblPager" style="display:flex; align-items:center; justify-content:flex-end; gap:4px; margin-top:8px;"></div>
+  </div>
+  </div> <!-- /panel: tables -->
+
+  <div class="rpt-tab-panel" data-panel="detail" style="display:none;">
+  <!-- ═══════ Migration Detail Grid ═══════ -->
+  <div class="card" style="margin-top:14px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+      <h3 style="margin:0; font-size:0.88rem;">
+        <span class="material-icons-outlined" style="font-size:16px; vertical-align:middle; color:#F39C12;">list_alt</span>
+        Migration Detail
+      </h3>
+      <div style="display:flex; gap:8px; align-items:center;">
+        <input type="text" id="detailSearch" placeholder="Search detail…" oninput="rptDetailOnSearch()" style="font-size:0.78rem; padding:4px 8px; border:1px solid #E2E8F0; border-radius:4px; width:160px;">
+        <span id="detailCount" style="font-size:0.76rem; color:#A0AEC0;"></span>
+      </div>
+    </div>
+    <div style="overflow-x:auto; max-height:450px; overflow-y:auto;">
+      <table class="rpt-tbl" id="detailTbl">
+        <thead style="position:sticky; top:0; z-index:1;">
+          <tr>
+            <th>Run ID</th>
+            <th>Source</th>
+            <th>Target</th>
+            <th>Layer</th>
+            <th>Status</th>
+            <th style="text-align:right;">Rows</th>
+            <th>Started</th>
+            <th>Completed</th>
+            <th style="max-width:200px;">Message</th>
+          </tr>
+        </thead>
+        <tbody id="detailBody"></tbody>
+      </table>
+    </div>
+    <p id="noDetailMsg" style="color:#718096; font-size:0.82rem; display:none;">No migration detail data available.</p>
+    <div id="detailPager" style="display:flex; align-items:center; justify-content:flex-end; gap:4px; margin-top:8px;"></div>
+  </div>
+  </div> <!-- /panel: detail -->
+
+  <div class="rpt-tab-panel" data-panel="sched" style="display:none;">
+  <!-- ═══════ Schedule History ═══════ -->
+  <div class="card" style="margin-top:14px;">
+    <h3 style="margin:0 0 10px; font-size:0.88rem;">
+      <span class="material-icons-outlined" style="font-size:16px; vertical-align:middle; color:#8B5CF6;">schedule</span>
+      Schedule Run History
+    </h3>
+    <div style="overflow-x:auto;">
+      <table class="rpt-tbl" id="schedTbl">
+        <thead>
+          <tr>
+            <th>Schedule</th>
+            <th>Outcome</th>
+            <th>Triggered</th>
+            <th>Elapsed</th>
+            <th style="text-align:right;">Rows</th>
+            <th style="text-align:center;">Jobs OK</th>
+            <th style="text-align:center;">Jobs Fail</th>
+            <th style="max-width:200px;">Error</th>
+          </tr>
+        </thead>
+        <tbody id="schedBody"></tbody>
+      </table>
+    </div>
+    <p id="noSchedMsg" style="color:#718096; font-size:0.82rem; display:none;">No schedule history data.</p>
+    <div id="schedPager" style="display:flex; align-items:center; justify-content:flex-end; gap:4px; margin-top:8px;"></div>
+  </div>
+  </div> <!-- /panel: sched -->
+</div>
+
+<!-- Chart.js CDN -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+
+<style>
+  /* KPI grid */
+  .rpt-kpi-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px,1fr)); gap:12px; }
+  .rpt-kpi { display:flex; align-items:center; gap:12px; background:#fff; border:1px solid #EDF2F7; border-radius:10px; padding:14px 16px; box-shadow:0 1px 3px rgba(0,0,0,0.04); }
+  .rpt-kpi-icon { width:42px; height:42px; border-radius:10px; display:flex; align-items:center; justify-content:center; flex-shrink:0; }
+  .rpt-kpi-val { font-size:1.35rem; font-weight:700; color:#1A202C; line-height:1.2; }
+  .rpt-kpi-lbl { font-size:0.72rem; color:#718096; text-transform:uppercase; letter-spacing:0.4px; }
+
+  /* Progress bar */
+  .progress-outer { height:22px; background:#EDF2F7; border-radius:11px; overflow:hidden; }
+  .progress-inner { height:100%; background:linear-gradient(90deg,#2ECC71,#D30E8C); border-radius:11px; transition:width 0.6s ease; min-width:0; }
+
+  /* Tables */
+  .rpt-tbl { width:100%; border-collapse:collapse; font-size:0.8rem; }
+  .rpt-tbl th { text-align:left; padding:8px 10px; border-bottom:2px solid #E2E8F0; font-size:0.74rem; color:#4A5568; text-transform:uppercase; letter-spacing:0.4px; background:#F7FAFC; }
+  .rpt-tbl td { padding:6px 10px; border-bottom:1px solid #EDF2F7; }
+  .rpt-tbl tbody tr:hover { background:#F7FAFC; }
+
+  /* Badges */
+  .rpt-badge { display:inline-block; padding:2px 10px; border-radius:10px; font-size:0.7rem; font-weight:600; text-transform:uppercase; }
+  .rpt-b-COMPLETED, .rpt-b-success { background:#D1FAE5; color:#065F46; }
+  .rpt-b-FAILED, .rpt-b-failed     { background:#FEE2E2; color:#991B1B; }
+  .rpt-b-RUNNING, .rpt-b-running   { background:#DBEAFE; color:#1E3A8A; }
+  .rpt-b-partial                    { background:#FEF3C7; color:#92400E; }
+  .rpt-b-cancelled                  { background:#E2E8F0; color:#4A5568; }
+
+  /* Tabs */
+  .rpt-tabs-bar { display:flex; gap:2px; margin-bottom:14px; border-bottom:2px solid #E2E8F0; }
+  .rpt-tab-btn { display:flex; align-items:center; gap:6px; background:none; border:none; padding:10px 20px; font-size:0.88rem; font-weight:600; color:#718096; cursor:pointer; border-bottom:3px solid transparent; margin-bottom:-2px; border-radius:6px 6px 0 0; }
+  .rpt-tab-btn:hover { color:#D30E8C; background:#F8FAFC; }
+  .rpt-tab-btn.active { color:#D30E8C; border-bottom-color:#D30E8C; }
+</style>
+
+<script>
+const API = '/api/reports';
+const CID = 'default';
+let reportData = null;
+let chartStatus = null, chartLayer = null, chartTrend = null, chartRowsBar = null;
+
+// Tabs (Overview / Per-Table Summary / Migration Detail / Schedule History) +
+// pagination for the three data tables — mirrors the Job Scheduler /
+// Validation / Job Configuration cart enhancements.
+let rptActiveTab = 'overview';
+let tblPage = 1;    const tblPageSize = 10;
+let detailPage = 1; const detailPageSize = 25;
+let schedPage = 1;  const schedPageSize = 10;
+
+function rptSwitchTab(tab) {
+  rptActiveTab = tab;
+  document.querySelectorAll('.rpt-tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+  document.querySelectorAll('.rpt-tab-panel').forEach(p => p.style.display = p.dataset.panel === tab ? '' : 'none');
+  if (tab === 'overview') {
+    // Charts rendered while hidden can mis-size — force a resize once visible again.
+    [chartStatus, chartLayer, chartTrend, chartRowsBar].forEach(c => { if (c) c.resize(); });
+  }
+}
+
+/* Generic "Prev / Page X of Y / Next" pager, shared by the three tables below. */
+function renderPager(elId, page, totalPages, totalCount, gotoFnName) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  if (totalPages <= 1) {
+    el.innerHTML = totalCount ? `<span style="font-size:0.75rem; color:#94A3B8;">${totalCount} row(s)</span>` : '';
+    return;
+  }
+  el.innerHTML = `
+    <button class="btn btn-outline" style="padding:3px 10px; font-size:0.74rem;" ${page <= 1 ? 'disabled' : ''} onclick="${gotoFnName}(${page - 1})">&lsaquo; Prev</button>
+    <span style="font-size:0.76rem; color:#64748B; margin:0 10px;">Page ${page} of ${totalPages} &middot; ${totalCount} row(s)</span>
+    <button class="btn btn-outline" style="padding:3px 10px; font-size:0.74rem;" ${page >= totalPages ? 'disabled' : ''} onclick="${gotoFnName}(${page + 1})">Next &rsaquo;</button>`;
+}
+function tblGoToPage(p) { tblPage = p; renderTableSummary(); }
+function detailGoToPage(p) { detailPage = p; renderDetail(); }
+function schedGoToPage(p) { schedPage = p; renderScheduleHistory(); }
+function rptDetailOnSearch() { detailPage = 1; renderDetail(); }
+
+/* ═══════ Init ═══════ */
+document.addEventListener('DOMContentLoaded', () => {
+  setQuickRange(30);
+  loadReport();
+});
+
+/* ═══════ Quick date helpers ═══════ */
+function setQuickRange(days) {
+  const to = new Date();
+  const from = new Date();
+  from.setDate(from.getDate() - days);
+  document.getElementById('fFrom').value = fmtDate(from);
+  document.getElementById('fTo').value = fmtDate(to);
+}
+function fmtDate(d) {
+  return d.toISOString().slice(0, 10);
+}
+
+/* ═══════ Load report ═══════ */
+async function loadReport() {
+  const params = new URLSearchParams();
+  const from = document.getElementById('fFrom').value;
+  const to = document.getElementById('fTo').value;
+  const status = document.getElementById('fStatus').value;
+  const table = document.getElementById('fTable').value.trim();
+  if (from) params.set('from_date', from);
+  if (to) params.set('to_date', to);
+  if (status) params.set('status', status);
+  if (table) params.set('source_table', table);
+
+  document.getElementById('loadingBar').style.display = '';
+  document.getElementById('kpiSection').style.display = 'none';
+
+  try {
+    const r = await fetch(`${API}/${CID}/data?${params}`);
+    if (!r.ok) throw new Error('Failed to load report');
+    reportData = await r.json();
+  } catch (e) {
+    document.getElementById('loadingBar').innerHTML = `<span style="color:#E74C3C">Error: ${e.message}</span>`;
+    return;
+  }
+
+  document.getElementById('loadingBar').style.display = 'none';
+  document.getElementById('kpiSection').style.display = '';
+  renderAll();
+}
+
+/* ═══════ Render everything ═══════ */
+function renderAll() {
+  if (!reportData) return;
+  tblPage = 1; detailPage = 1; schedPage = 1;
+  renderKPIs();
+  renderSuccessBar();
+  renderCharts();
+  renderTableSummary();
+  renderDetail();
+  renderScheduleHistory();
+}
+
+/* ═══════ KPIs ═══════ */
+function renderKPIs() {
+  const s = reportData.summary;
+  document.getElementById('kTotalJobs').textContent = s.total_jobs.toLocaleString();
+  document.getElementById('kCompleted').textContent = s.completed.toLocaleString();
+  document.getElementById('kFailed').textContent = s.failed.toLocaleString();
+  document.getElementById('kRunning').textContent = s.running.toLocaleString();
+  document.getElementById('kRows').textContent = s.total_rows_migrated.toLocaleString();
+  document.getElementById('kAvgTime').textContent = s.avg_elapsed_seconds.toFixed(1) + 's';
+  document.getElementById('kTables').textContent = s.unique_tables;
+  document.getElementById('kRate').textContent = s.success_rate.toFixed(1) + '%';
+}
+
+function renderSuccessBar() {
+  const s = reportData.summary;
+  const pct = s.success_rate || 0;
+  document.getElementById('successBar').style.width = pct + '%';
+  document.getElementById('successBarLabel').textContent = pct.toFixed(1) + '%';
+  document.getElementById('successBarDetail').textContent = `${s.completed} / ${s.total_jobs} jobs completed`;
+}
+
+/* ═══════ Charts ═══════ */
+function renderCharts() {
+  // Destroy previous
+  [chartStatus, chartLayer, chartTrend, chartRowsBar].forEach(c => { if (c) c.destroy(); });
+
+  const statusColors = { COMPLETED:'#2ECC71', FAILED:'#E74C3C', RUNNING:'#4F93D9' };
+  const layerColors  = { RAW:'#F39C12', BRONZE:'#E67E22', SILVER:'#2ECC71' };
+
+  // Status donut
+  const sd = reportData.status_distribution || {};
+  chartStatus = new Chart(document.getElementById('chartStatus'), {
+    type: 'doughnut',
+    data: {
+      labels: Object.keys(sd),
+      datasets: [{ data: Object.values(sd), backgroundColor: Object.keys(sd).map(k => statusColors[k] || '#A0AEC0'), borderWidth: 0 }]
+    },
+    options: { responsive: true, plugins: { legend: { position: 'bottom', labels: { font: { size: 11 } } } } }
+  });
+
+  // Layer donut
+  const ld = reportData.layer_distribution || {};
+  chartLayer = new Chart(document.getElementById('chartLayer'), {
+    type: 'doughnut',
+    data: {
+      labels: Object.keys(ld),
+      datasets: [{ data: Object.values(ld), backgroundColor: Object.keys(ld).map(k => layerColors[k] || '#A0AEC0'), borderWidth: 0 }]
+    },
+    options: { responsive: true, plugins: { legend: { position: 'bottom', labels: { font: { size: 11 } } } } }
+  });
+
+  // Daily trend (line)
+  const trend = reportData.daily_trend || [];
+  chartTrend = new Chart(document.getElementById('chartTrend'), {
+    type: 'line',
+    data: {
+      labels: trend.map(t => t.date),
+      datasets: [
+        { label: 'Completed', data: trend.map(t => t.completed), borderColor: '#2ECC71', backgroundColor: 'rgba(46,204,113,0.1)', fill: true, tension: 0.3 },
+        { label: 'Failed',    data: trend.map(t => t.failed),    borderColor: '#E74C3C', backgroundColor: 'rgba(231,76,60,0.1)',  fill: true, tension: 0.3 },
+      ]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { position: 'top', labels: { font: { size: 11 } } } },
+      scales: { y: { beginAtZero: true, ticks: { precision: 0 } } }
+    }
+  });
+
+  // Rows bar
+  chartRowsBar = new Chart(document.getElementById('chartRowsBar'), {
+    type: 'bar',
+    data: {
+      labels: trend.map(t => t.date),
+      datasets: [{ label: 'Rows Migrated', data: trend.map(t => t.rows), backgroundColor: 'rgba(211,14,140,0.7)', borderRadius: 4 }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true } }
+    }
+  });
+}
+
+/* ═══════ Per-Table Summary ═══════ */
+function renderTableSummary() {
+  const tbody = document.getElementById('tableSummaryBody');
+  const rows = reportData.table_summary || [];
+  document.getElementById('noTableMsg').style.display = rows.length ? 'none' : '';
+  document.getElementById('tblCount').textContent = rows.length ? `${rows.length} table(s)` : '';
+
+  const totalPages = Math.max(1, Math.ceil(rows.length / tblPageSize));
+  tblPage = Math.min(Math.max(1, tblPage), totalPages);
+  const start = (tblPage - 1) * tblPageSize;
+  const pageRows = rows.slice(start, start + tblPageSize);
+
+  tbody.innerHTML = pageRows.map(t => `
+    <tr>
+      <td><strong>${esc(t.table)}</strong></td>
+      <td style="text-align:center;">${t.runs}</td>
+      <td style="text-align:center;">${(t.rows||0).toLocaleString()}</td>
+      <td style="text-align:center;"><span class="rpt-badge rpt-b-${t.last_status}">${t.last_status}</span></td>
+    </tr>
+  `).join('');
+  renderPager('tblPager', tblPage, totalPages, rows.length, 'tblGoToPage');
+}
+
+/* ═══════ Migration Detail ═══════ */
+function renderDetail() {
+  const tbody = document.getElementById('detailBody');
+  const search = (document.getElementById('detailSearch').value || '').toLowerCase();
+  let rows = reportData.migration_rows || [];
+  if (search) {
+    rows = rows.filter(r =>
+      (r.source_table||'').toLowerCase().includes(search) ||
+      (r.source_schema||'').toLowerCase().includes(search) ||
+      (r.run_id||'').toLowerCase().includes(search) ||
+      (r.status||'').toLowerCase().includes(search) ||
+      (r.layer||'').toLowerCase().includes(search) ||
+      (r.message||'').toLowerCase().includes(search)
+    );
+  }
+  document.getElementById('noDetailMsg').style.display = rows.length ? 'none' : '';
+  document.getElementById('detailCount').textContent = rows.length ? `${rows.length} row(s)` : '';
+
+  const totalPages = Math.max(1, Math.ceil(rows.length / detailPageSize));
+  detailPage = Math.min(Math.max(1, detailPage), totalPages);
+  const start = (detailPage - 1) * detailPageSize;
+  const pageRows = rows.slice(start, start + detailPageSize);
+
+  tbody.innerHTML = pageRows.map(r => `
+    <tr>
+      <td style="font-size:0.72rem; color:#718096;" title="${esc(r.run_id)}">${esc((r.run_id||'').slice(0,12))}…</td>
+      <td>${esc(r.source_schema)}.${esc(r.source_table)}</td>
+      <td>${esc(r.target_db)}.${esc(r.target_table)}</td>
+      <td><span class="rpt-badge" style="background:${r.layer==='RAW'?'#FEF3C7':r.layer==='BRONZE'?'#FED7AA':'#D1FAE5'}; color:${r.layer==='RAW'?'#92400E':r.layer==='BRONZE'?'#9A3412':'#065F46'};">${r.layer}</span></td>
+      <td><span class="rpt-badge rpt-b-${r.status}">${r.status}</span></td>
+      <td style="text-align:right; font-weight:600;">${(r.row_count||0).toLocaleString()}</td>
+      <td style="font-size:0.74rem;">${fmtDt(r.started_at)}</td>
+      <td style="font-size:0.74rem;">${fmtDt(r.completed_at)}</td>
+      <td style="font-size:0.72rem; max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${esc(r.message)}">${esc(r.message||'—')}</td>
+    </tr>
+  `).join('');
+  renderPager('detailPager', detailPage, totalPages, rows.length, 'detailGoToPage');
+}
+
+/* ═══════ Schedule History ═══════ */
+function renderScheduleHistory() {
+  const tbody = document.getElementById('schedBody');
+  const rows = reportData.schedule_rows || [];
+  document.getElementById('noSchedMsg').style.display = rows.length ? 'none' : '';
+
+  const totalPages = Math.max(1, Math.ceil(rows.length / schedPageSize));
+  schedPage = Math.min(Math.max(1, schedPage), totalPages);
+  const start = (schedPage - 1) * schedPageSize;
+  const pageRows = rows.slice(start, start + schedPageSize);
+
+  tbody.innerHTML = pageRows.map(s => `
+    <tr>
+      <td><strong>${esc(s.schedule_name||s.schedule_id)}</strong></td>
+      <td><span class="rpt-badge rpt-b-${s.outcome}">${s.outcome}</span></td>
+      <td style="font-size:0.74rem;">${fmtDt(s.triggered_at)}</td>
+      <td>${s.elapsed_seconds ? s.elapsed_seconds.toFixed(1)+'s' : '—'}</td>
+      <td style="text-align:right;">${(s.migrated_rows||0).toLocaleString()} / ${(s.total_rows||0).toLocaleString()}</td>
+      <td style="text-align:center; color:#2ECC71; font-weight:600;">${s.jobs_succeeded||0}</td>
+      <td style="text-align:center; color:#E74C3C; font-weight:600;">${s.jobs_failed||0}</td>
+      <td style="font-size:0.72rem; max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${esc(s.error_summary)}">${esc(s.error_summary||'—')}</td>
+    </tr>
+  `).join('');
+  renderPager('schedPager', schedPage, totalPages, rows.length, 'schedGoToPage');
+}
+
+/* ═══════ Downloads ═══════ */
+function buildQS() {
+  const p = new URLSearchParams();
+  const from = document.getElementById('fFrom').value;
+  const to = document.getElementById('fTo').value;
+  const status = document.getElementById('fStatus').value;
+  const table = document.getElementById('fTable').value.trim();
+  if (from) p.set('from_date', from);
+  if (to) p.set('to_date', to);
+  if (status) p.set('status', status);
+  if (table) p.set('source_table', table);
+  return p.toString();
+}
+function downloadExcel() { window.location.href = `${API}/${CID}/download/excel?${buildQS()}`; }
+function downloadPDF()   { window.location.href = `${API}/${CID}/download/pdf?${buildQS()}`; }
+
+/* ═══════ Helpers ═══════ */
+function esc(s) { const d = document.createElement('div'); d.textContent = s||''; return d.innerHTML; }
+function fmtDt(v) {
+  if (!v) return '—';
+  try {
+    const d = new Date(v);
+    return d.toLocaleString('en-US',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false});
+  } catch { return String(v); }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,52 @@
+# .gitignore
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+*.db
+venv/
+.venv/
+.venv*/
+
+# Secrets / local config — never commit
+.env
+.env.*
+!.env.example
+**/.env
+!**/.env.example
+
+# Saved client connections, run history and schedules (contain connection
+# details) — only the sample is published
+**/migrations/*.json
+!**/migrations/sample_client.json
+
+# Logs
+*.log
+
+# Local Spark jars (third-party binaries; not used by the container image)
+backend/jars/
+
+# Node
+node_modules/
+build/
+dist/
+.env.local
+
+# IDE / tools
+.vscode/
+.idea/
+.claude/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Internal material kept out of the public repo
+presentation/
+metrics.json
+mdfile/
+.ai-local/
+*.bak

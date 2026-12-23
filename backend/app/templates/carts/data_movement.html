@@ -1,0 +1,443 @@
+{% extends "layout.html" %}
+
+{% block content %}
+<div class="cart-header">
+  <h1><span class="step-num">{{ step }}</span> Data Movement</h1>
+  <p>Move data from Snowflake into Microsoft Fabric — source/target configuration, object selection, execution, monitoring, retries and reporting.</p>
+</div>
+
+<!-- ═══════ Source & Target Configuration (summary) ═══════ -->
+<div class="card">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">settings_input_component</span>
+    Source &amp; Target Configuration
+  </h3>
+  <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(220px,1fr)); gap:14px;">
+    <div>
+      <div style="font-size:0.72rem; color:#718096; text-transform:uppercase; font-weight:600;">Source</div>
+      <div id="cfgSource" style="font-size:0.92rem; font-weight:600; margin-top:2px;">—</div>
+    </div>
+    <div>
+      <div style="font-size:0.72rem; color:#718096; text-transform:uppercase; font-weight:600;">Target Workspace</div>
+      <div id="cfgWorkspace" style="font-size:0.92rem; font-weight:600; margin-top:2px;">—</div>
+    </div>
+    <div>
+      <div style="font-size:0.72rem; color:#718096; text-transform:uppercase; font-weight:600;">Bronze Lakehouse</div>
+      <div id="cfgBronze" style="font-size:0.92rem; font-weight:600; margin-top:2px;">—</div>
+    </div>
+    <div>
+      <div style="font-size:0.72rem; color:#718096; text-transform:uppercase; font-weight:600;">Silver Lakehouse</div>
+      <div id="cfgSilver" style="font-size:0.92rem; font-weight:600; margin-top:2px;">—</div>
+    </div>
+  </div>
+  <p style="margin-top:10px; font-size:0.8rem;"><a href="/settings" style="color:#D30E8C; font-weight:600;">Edit connections &amp; layer mapping on the Connection page &rarr;</a></p>
+</div>
+
+<!-- ═══════ Tables from Job Configuration (primary source of truth) ═══════ -->
+<div class="card">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">work</span>
+    Tables from Job Configuration <span style="font-size:0.72rem; color:#718096; font-weight:400;">(load type / incremental column / primary key are configured there)</span>
+  </h3>
+  <p style="color:#718096; font-size:0.84rem; margin-bottom:10px;">
+    These are the tables saved as enabled jobs on the <a href="/job-configuration" style="color:#D30E8C; font-weight:600;">Job Configuration</a> page.
+    Uncheck any you don't want included in this run — to change a table's load type, incremental column, or primary key, edit it there.
+  </p>
+  <div style="display:flex; gap:10px; align-items:center; margin-bottom:10px;">
+    <button class="btn btn-outline" onclick="loadJobConfigTables()">
+      <span class="material-icons-outlined" style="font-size:16px">refresh</span> Refresh from Job Configuration
+    </button>
+    <span id="jcStatusDm"></span>
+  </div>
+  <div style="overflow:auto;">
+    <table class="dm-table" id="jcTablesTable" style="display:none;">
+      <thead><tr>
+        <th style="width:36px;"><input type="checkbox" id="jcSelectAllDm" onclick="jcToggleAllDm()"></th>
+        <th>Schema</th><th>Table</th><th>Load Type</th><th>Incremental Column</th><th>Primary Key</th>
+      </tr></thead>
+      <tbody id="jcTablesBody"></tbody>
+    </table>
+    <p id="noJobConfigTables" style="color:#94A3B8; font-size:0.85rem; display:none;">
+      No enabled jobs found. Configure tables on the <a href="/job-configuration" style="color:#D30E8C;">Job Configuration</a> page first, or add ad-hoc tables below.
+    </p>
+  </div>
+</div>
+
+<!-- ═══════ Advanced: Ad-hoc Table Selection ═══════ -->
+<div class="card">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#B7791F;">rule</span>
+    Advanced: Add Ad-hoc Tables <span style="font-size:0.72rem; color:#718096; font-weight:400;">(not yet in Job Configuration — uses the Execution settings below)</span>
+  </h3>
+  <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; margin-bottom:12px;">
+    <div class="form-group" style="min-width:200px;">
+      <label>Database</label>
+      <select id="dbSelect"><option value="">— load databases —</option></select>
+    </div>
+    <div class="form-group" style="min-width:200px;">
+      <label>Schema <span style="font-weight:400;color:#94A3B8;">(optional)</span></label>
+      <select id="schemaSelect"><option value="">All schemas</option></select>
+    </div>
+    <button class="btn btn-outline" onclick="loadDatabases()">
+      <span class="material-icons-outlined" style="font-size:16px">refresh</span> Load
+    </button>
+    <button class="btn btn-primary" onclick="loadTables()">
+      <span class="material-icons-outlined" style="font-size:16px">search</span> List Tables
+    </button>
+  </div>
+  <div id="dmStatus"></div>
+  <div style="overflow:auto; margin-top:10px;">
+    <table class="dm-table" id="tablesTable" style="display:none;">
+      <thead><tr>
+        <th style="width:36px;"><input type="checkbox" id="selectAll" onclick="toggleAll()"></th>
+        <th>Schema</th><th>Table</th><th>Rows (est.)</th><th>Columns</th>
+      </tr></thead>
+      <tbody id="tablesBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ═══════ Execution ═══════ -->
+<div class="card">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#B7791F;">rocket_launch</span>
+    Execution
+  </h3>
+  <p style="color:#718096; font-size:0.8rem; margin-bottom:10px;">
+    Tables from Job Configuration run with their own saved settings. The fields below are only the <strong>defaults for ad-hoc tables</strong> added in the Advanced section above.
+  </p>
+  <div style="display:flex; gap:16px; align-items:flex-end; flex-wrap:wrap;">
+    <div class="form-group" style="min-width:150px;">
+      <label>Load Type <span style="font-weight:400;color:#94A3B8;">(ad-hoc default)</span></label>
+      <select id="loadType" onchange="toggleIncr()">
+        <option value="full">Full load</option>
+        <option value="incremental">Incremental (watermark)</option>
+      </select>
+    </div>
+    <div class="form-group incr-only" style="min-width:150px; display:none;">
+      <label>Incremental Column</label>
+      <input type="text" id="incrCol" placeholder="e.g. UPDATED_AT">
+    </div>
+    <div class="form-group incr-only" style="min-width:150px; display:none;">
+      <label>Primary Key <span style="font-weight:400;color:#94A3B8;">(MERGE / dedupe)</span></label>
+      <input type="text" id="pkCol" placeholder="e.g. ID">
+    </div>
+    <div class="form-group" style="max-width:110px;">
+      <label>Max Retries</label>
+      <input type="number" id="maxRetries" value="2" min="0" max="10">
+    </div>
+    <div class="form-group" style="max-width:130px;">
+      <label>Retry Backoff (s)</label>
+      <input type="number" id="retryBackoff" value="2" min="0" step="0.5">
+    </div>
+    <div class="switch-row" style="margin-bottom:6px;">
+      <label class="switch"><input type="checkbox" id="buildSilver" checked><span class="slider"></span></label>
+      <span style="font-size:0.85rem;">Build Silver</span>
+    </div>
+    <button class="btn btn-success" onclick="runMovement()" title="Execute Data Movement with retries and full monitoring">
+      <span class="material-icons-outlined" style="font-size:16px">play_arrow</span> Run Data Movement
+    </button>
+  </div>
+  <div id="runStatus" style="margin-top:12px;"></div>
+</div>
+
+<!-- ═══════ Monitoring: live run results ═══════ -->
+<div class="card">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">monitor_heart</span>
+    Monitoring — Current Run
+  </h3>
+  <div style="overflow:auto;">
+    <table class="dm-table" id="jobResultsTable" style="display:none;">
+      <thead><tr>
+        <th>Source</th><th>Attempts</th><th>Duration (s)</th><th>Throughput (rows/s)</th>
+        <th>Bronze</th><th>Bronze rows</th><th>Silver</th><th>Silver rows</th><th>Message / Error</th><th>Open</th>
+      </tr></thead>
+      <tbody id="jobResultsBody"></tbody>
+    </table>
+    <p id="noRunYet" style="color:#94A3B8; font-size:0.85rem;">No run yet. Select tables and click <strong>Run Data Movement</strong>.</p>
+  </div>
+</div>
+
+<!-- ═══════ Reporting: Migration Summary ═══════ -->
+<div class="card" id="summaryCard" style="display:none;">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#2ECC71;">summarize</span>
+    Migration Summary <span style="font-size:0.72rem; color:#718096; font-weight:400;">(across execution history)</span>
+  </h3>
+  <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(140px,1fr)); gap:12px;">
+    <div class="card" style="text-align:center; padding:16px;"><div style="font-size:1.8rem; font-weight:700;" id="sumRuns">0</div><div style="color:#718096; font-size:0.78rem;">Total Runs</div></div>
+    <div class="card" style="text-align:center; padding:16px;"><div style="font-size:1.8rem; font-weight:700; color:#582873;" id="sumRows">0</div><div style="color:#718096; font-size:0.78rem;">Rows Moved</div></div>
+    <div class="card" style="text-align:center; padding:16px;"><div style="font-size:1.8rem; font-weight:700; color:#B7791F;" id="sumThroughput">0</div><div style="color:#718096; font-size:0.78rem;">Avg Throughput (rows/s)</div></div>
+    <div class="card" style="text-align:center; padding:16px;"><div style="font-size:1.8rem; font-weight:700; color:#2ECC71;" id="sumSuccess">0%</div><div style="color:#718096; font-size:0.78rem;">Success Rate</div></div>
+    <div class="card" style="text-align:center; padding:16px;"><div style="font-size:1.8rem; font-weight:700; color:#E74C3C;" id="sumRetries">0</div><div style="color:#718096; font-size:0.78rem;">Tables Retried</div></div>
+    <div class="card" style="text-align:center; padding:16px;"><div style="font-size:1.8rem; font-weight:700; color:#E74C3C;" id="sumFailed">0</div><div style="color:#718096; font-size:0.78rem;">Tables Failed</div></div>
+  </div>
+</div>
+
+<!-- ═══════ Execution History ═══════ -->
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+    <h3 style="margin:0;">
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#8E44AD;">history</span>
+      Execution History
+    </h3>
+    <button class="btn btn-outline" onclick="loadHistory()"><span class="material-icons-outlined" style="font-size:16px">refresh</span> Refresh</button>
+  </div>
+  <div style="overflow:auto; margin-top:10px;">
+    <table class="dm-table" id="histTable">
+      <thead><tr>
+        <th>Run ID</th><th>Run At</th><th>Load Type</th><th>Tables</th>
+        <th>Bronze OK</th><th>Silver OK</th><th>Rows</th><th>Duration (s)</th>
+        <th>Throughput</th><th>Retried</th><th>Failed</th><th>Result</th>
+      </tr></thead>
+      <tbody id="histBody"><tr><td colspan="12" style="color:#94A3B8;">No execution history yet.</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<style>
+  .dm-table { width:100%; border-collapse:collapse; font-size:0.83rem; }
+  .dm-table th { text-align:left; padding:8px 12px; color:#64748B; border-bottom:2px solid #E2E8F0; font-weight:600; }
+  .dm-table td { padding:7px 12px; border-bottom:1px solid #EDF2F7; }
+  .badge { padding:2px 10px; border-radius:20px; font-size:0.72rem; font-weight:700; }
+  .badge.success { background:#EAFAF1; color:#196F3D; }
+  .badge.failed { background:#FDEDEC; color:#922B21; }
+  .badge.pending { background:#FEF9E7; color:#9A7D0A; }
+  .badge.skipped { background:#EDF2F7; color:#718096; }
+</style>
+
+<script>
+const CID = 'default';
+let _defaultDb = '';
+
+function badge(status) { return `<span class="badge ${status||'pending'}">${status||'-'}</span>`; }
+
+/* ── Source & Target config summary ── */
+async function loadConfigSummary() {
+  try {
+    const sr = await fetch('/api/settings/' + CID + '/sources');
+    const sources = await sr.json();
+    const src = (sources||[]).find(s => ['snowflake','azure_synapse'].includes((s.connection||s).source_type));
+    if (src) {
+      const c = src.connection || src;
+      document.getElementById('cfgSource').textContent = (c.account||c.host||'?') + (c.database ? ' / ' + c.database : '');
+      _defaultDb = c.database || '';
+    }
+  } catch (e) {}
+  try {
+    const fr = await fetch('/api/fabric/' + CID);
+    if (fr.ok) {
+      const env = await fr.json();
+      document.getElementById('cfgWorkspace').textContent = (env.connection||{}).workspace || '—';
+    }
+  } catch (e) {}
+  try {
+    const lr = await fetch('/api/fabric/' + CID + '/layers');
+    if (lr.ok) {
+      const d = await lr.json();
+      const lt = d.layer_targets || {};
+      document.getElementById('cfgBronze').textContent = (lt.bronze && lt.bronze.item_name) || 'not set';
+      document.getElementById('cfgSilver').textContent = (lt.silver && lt.silver.item_name) || 'not set';
+    }
+  } catch (e) {}
+}
+
+/* ── Object selection (Database/Schema/Table) ── */
+async function loadDatabases() {
+  const el = document.getElementById('dmStatus');
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Loading databases…</span>';
+  try {
+    const r = await fetch('/api/snowflake-source/' + CID + '/databases');
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || 'Failed');
+    document.getElementById('dbSelect').innerHTML = '<option value="">— select a database —</option>' +
+      (d.databases||[]).map(x => `<option value="${x}">${x}</option>`).join('');
+    if (_defaultDb && (d.databases||[]).includes(_defaultDb)) document.getElementById('dbSelect').value = _defaultDb;
+    el.innerHTML = '<span style="color:#2ECC71">&#10003; ' + (d.databases||[]).length + ' database(s).</span>';
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + ' — configure the Snowflake source on the Connection page.</span>';
+  }
+}
+async function onDbChange() {
+  const db = document.getElementById('dbSelect').value;
+  const sch = document.getElementById('schemaSelect');
+  sch.innerHTML = '<option value="">All schemas</option>';
+  if (!db) return;
+  try {
+    const r = await fetch('/api/snowflake-source/' + CID + '/schemas?database=' + encodeURIComponent(db));
+    const d = await r.json();
+    sch.innerHTML = '<option value="">All schemas</option>' + (d.schemas||[]).map(s => `<option value="${s}">${s}</option>`).join('');
+  } catch (e) {}
+}
+async function loadTables() {
+  const db = document.getElementById('dbSelect').value;
+  const schema = document.getElementById('schemaSelect').value;
+  const el = document.getElementById('dmStatus');
+  if (!db) { el.innerHTML = '<span style="color:#E74C3C">Select a database first.</span>'; return; }
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Listing tables…</span>';
+  try {
+    let url = '/api/snowflake-source/' + CID + '/tables?database=' + encodeURIComponent(db);
+    if (schema) url += '&schema=' + encodeURIComponent(schema);
+    const r = await fetch(url);
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || 'Failed');
+    const body = document.getElementById('tablesBody');
+    body.innerHTML = (d.tables||[]).map(t =>
+      `<tr>
+        <td><input type="checkbox" class="tchk" data-db="${db}" data-schema="${t.schema_name}" data-table="${t.table_name}"></td>
+        <td>${t.schema_name}</td><td>${t.table_name}</td>
+        <td>${(t.row_count_estimate||0).toLocaleString()}</td><td>${t.column_count||0}</td>
+      </tr>`).join('') || '<tr><td colspan="5" style="color:#94A3B8;">No tables.</td></tr>';
+    document.getElementById('tablesTable').style.display = (d.tables||[]).length ? '' : 'none';
+    el.innerHTML = '<span style="color:#2ECC71">&#10003; ' + (d.tables||[]).length + ' table(s).</span>';
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+function toggleAll() {
+  const on = document.getElementById('selectAll').checked;
+  document.querySelectorAll('.tchk').forEach(c => c.checked = on);
+}
+function selectedTables() {
+  return Array.from(document.querySelectorAll('.tchk:checked')).map(c => ({
+    database: c.dataset.db, schema: c.dataset.schema, table: c.dataset.table
+  }));
+}
+
+/* ── Tables from Job Configuration (primary source of truth) ── */
+let _jcTablesDm = [];  // enabled jobs from Job Configuration, with their own per-table settings
+function jcRowChecked(i) { return document.querySelector(`.jctchk[data-i="${i}"]`)?.checked !== false; }
+async function loadJobConfigTables() {
+  const el = document.getElementById('jcStatusDm');
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Loading…</span>';
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/table-jobs');
+    const d = await r.json();
+    _jcTablesDm = (d.table_jobs || []).filter(j => j.enabled !== false);
+    const body = document.getElementById('jcTablesBody');
+    const tbl = document.getElementById('jcTablesTable');
+    const none = document.getElementById('noJobConfigTables');
+    if (!_jcTablesDm.length) {
+      tbl.style.display = 'none'; none.style.display = ''; el.innerHTML = '';
+      return;
+    }
+    body.innerHTML = _jcTablesDm.map((j, i) => `
+      <tr>
+        <td><input type="checkbox" class="jctchk" data-i="${i}" checked></td>
+        <td>${j.source_schema}</td><td>${j.source_table}</td>
+        <td>${j.load_type === 'incremental' ? 'Incremental' : 'Full'}</td>
+        <td>${j.incremental_column || '—'}</td>
+        <td>${j.primary_key || '—'}</td>
+      </tr>`).join('');
+    tbl.style.display = ''; none.style.display = 'none';
+    el.innerHTML = '<span style="color:#2ECC71">&#10003; ' + _jcTablesDm.length + ' enabled job(s).</span>';
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+function jcToggleAllDm() {
+  const on = document.getElementById('jcSelectAllDm').checked;
+  document.querySelectorAll('.jctchk').forEach(c => c.checked = on);
+}
+function selectedJobConfigTables() {
+  return _jcTablesDm
+    .filter((j, i) => jcRowChecked(i))
+    .map(j => ({
+      database: _defaultDb, schema: j.source_schema, table: j.source_table,
+      load_type: j.load_type || 'full',
+      incremental_column: j.incremental_column || null,
+      primary_key: j.primary_key || null,
+    }));
+}
+
+function toggleIncr() {
+  const inc = document.getElementById('loadType').value === 'incremental';
+  document.querySelectorAll('.incr-only').forEach(e => e.style.display = inc ? '' : 'none');
+}
+
+/* ── Execution: Run Data Movement ── */
+async function runMovement() {
+  const tables = [...selectedJobConfigTables(), ...selectedTables()];
+  const el = document.getElementById('runStatus');
+  if (!tables.length) { el.innerHTML = '<span style="color:#E74C3C">Select at least one table (from Job Configuration or the Advanced section).</span>'; return; }
+  const payload = {
+    tables,
+    load_type: document.getElementById('loadType').value,
+    incremental_column: document.getElementById('incrCol').value.trim(),
+    primary_key: document.getElementById('pkCol').value.trim(),
+    build_silver: document.getElementById('buildSilver').checked,
+    max_retries: parseInt(document.getElementById('maxRetries').value) || 0,
+    retry_backoff_seconds: parseFloat(document.getElementById('retryBackoff').value) || 0,
+  };
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Executing Data Movement for ' + tables.length + ' table(s)…</span>';
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/movement/run', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
+    });
+    const d = await r.json();
+    document.getElementById('noRunYet').style.display = 'none';
+    document.getElementById('jobResultsBody').innerHTML = (d.results||[]).map(t => {
+      const b = t.bronze || {}, s = t.silver || {};
+      const link = b.fabric_url ? `<a href="${b.fabric_url}" target="_blank" style="color:#D30E8C;font-weight:600;">Open&#8599;</a>` : '—';
+      const msg = b.status === 'failed' ? `<span style="color:#E74C3C;">${b.message||''}</span>` : (b.message||s.message||'');
+      return `<tr>
+        <td>${t.source}</td>
+        <td>${t.attempts||1}${t.attempts>1?' <span style=\"color:#E67E22;\" title=\"Retried\">&#8635;</span>':''}</td>
+        <td>${(t.duration_sec||0).toFixed(2)}</td>
+        <td>${(t.throughput_rows_per_sec||0).toLocaleString()}</td>
+        <td>${badge(b.status)}</td><td>${(b.rows||0).toLocaleString()}</td>
+        <td>${badge(s.status)}</td><td>${(s.rows||0).toLocaleString()}</td>
+        <td style="max-width:280px; word-break:break-word;">${msg}</td>
+        <td>${link}</td></tr>`;
+    }).join('') || '<tr><td colspan="10" style="color:#94A3B8;">No results.</td></tr>';
+    document.getElementById('jobResultsTable').style.display = '';
+    el.innerHTML = d.success
+      ? '<span style="color:#2ECC71">&#10003; ' + d.message + '</span>'
+      : '<span style="color:#E67E22;">' + (d.message||'Completed with issues') + '</span>';
+    loadHistory();
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+
+/* ── Reporting: Execution History + Migration Summary ── */
+async function loadHistory() {
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/movement/runs');
+    const d = await r.json();
+    const runs = d.runs || [];
+    document.getElementById('histBody').innerHTML = runs.map(run => {
+      const res = run.success ? '<span class="badge success">success</span>' : '<span class="badge failed">issues</span>';
+      const when = (run.run_at||'').replace('T',' ').substring(0,19);
+      return `<tr><td><code style="font-size:0.75rem;">${run.run_id}</code></td><td>${when}</td><td>${run.load_type}</td>
+        <td>${run.total}</td><td>${run.bronze_ok}/${run.total}</td><td>${run.silver_ok}/${run.total}</td>
+        <td>${(run.total_rows||0).toLocaleString()}</td><td>${(run.duration_sec||0).toFixed(1)}</td>
+        <td>${(run.throughput_rows_per_sec||0).toLocaleString()}</td>
+        <td>${run.retried_tables||0}</td><td>${run.failed_tables||0}</td><td>${res}</td></tr>`;
+    }).join('') || '<tr><td colspan="12" style="color:#94A3B8;">No execution history yet.</td></tr>';
+
+    if (runs.length) {
+      document.getElementById('summaryCard').style.display = '';
+      const totalRows = runs.reduce((a,r) => a + (r.total_rows||0), 0);
+      const avgTp = runs.filter(r=>r.throughput_rows_per_sec).reduce((a,r,_,arr)=>a+r.throughput_rows_per_sec/arr.length,0);
+      const successCount = runs.filter(r=>r.success).length;
+      const retried = runs.reduce((a,r)=>a+(r.retried_tables||0),0);
+      const failed = runs.reduce((a,r)=>a+(r.failed_tables||0),0);
+      document.getElementById('sumRuns').textContent = runs.length;
+      document.getElementById('sumRows').textContent = totalRows.toLocaleString();
+      document.getElementById('sumThroughput').textContent = Math.round(avgTp).toLocaleString();
+      document.getElementById('sumSuccess').textContent = Math.round(100*successCount/runs.length) + '%';
+      document.getElementById('sumRetries').textContent = retried;
+      document.getElementById('sumFailed').textContent = failed;
+    }
+  } catch (e) {}
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+  document.getElementById('dbSelect').addEventListener('change', onDbChange);
+  await loadConfigSummary();
+  loadJobConfigTables(); loadDatabases(); toggleIncr(); loadHistory();
+});
+</script>
+{% endblock %}

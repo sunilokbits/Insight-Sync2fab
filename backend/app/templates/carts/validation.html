@@ -1,0 +1,1152 @@
+{% extends "layout.html" %}
+
+{% block content %}
+{% set FAB = path_ctx and path_ctx.destination_type == 'fabric' %}
+{% set SRC_LBL = (path_ctx.indicator.source_label if path_ctx and path_ctx.indicator else 'Source') %}
+{% if FAB %}
+<!-- ═══════ Any source → Fabric validation ═══════ -->
+<div class="cart-header">
+  <h1><span class="step-num">{{ step }}</span> Validation</h1>
+  <p>Reconcile migrated data &mdash; row counts &amp; schema comparison between {{ SRC_LBL }} and Microsoft Fabric, based on historical validation runs.</p>
+</div>
+
+<div class="v-tabs-bar">
+  <button class="v-tab-btn active" data-tab="run" onclick="vSwitchTab('run')">
+    <span class="material-icons-outlined" style="font-size:16px;">rule</span> Run Validation
+  </button>
+  <button class="v-tab-btn" data-tab="hist" onclick="vSwitchTab('hist')">
+    <span class="material-icons-outlined" style="font-size:16px;">history</span> Validation History
+  </button>
+</div>
+
+<div id="vPaneRun" class="v-pane">
+<!-- ── Run Data Validation ── -->
+<div class="card">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">rule</span>
+    Run Data Validation
+  </h3>
+  <div style="display:flex; gap:16px; align-items:flex-end; flex-wrap:wrap;">
+    <div class="form-group" style="min-width:190px;">
+      <label>Source Database</label>
+      <select id="dbSelect"><option value="">— load databases —</option></select>
+    </div>
+    <div class="form-group" style="min-width:170px;">
+      <label>Schema <span style="font-weight:400;color:#94A3B8;">(optional)</span></label>
+      <select id="schemaSelect"><option value="">All schemas</option></select>
+    </div>
+    <div class="form-group" style="min-width:230px;">
+      <label>Validation Type</label>
+      <select id="vType">
+        <option value="full">Full Validation (Row Count + Schema)</option>
+        <option value="row_count">Row Count only</option>
+        <option value="schema">Schema comparison only</option>
+      </select>
+    </div>
+    <div class="form-group" style="max-width:110px;">
+      <label>Sample %</label>
+      <input type="number" id="samplePct" value="100" min="1" max="100">
+    </div>
+    <button class="btn btn-outline" onclick="loadDatabases()">
+      <span class="material-icons-outlined" style="font-size:16px">refresh</span> Load
+    </button>
+    <button class="btn btn-outline" onclick="listTables()">
+      <span class="material-icons-outlined" style="font-size:16px">search</span> List Tables
+    </button>
+    <button class="btn btn-primary" onclick="runValidation()">
+      <span class="material-icons-outlined" style="font-size:16px">fact_check</span> Run Validation
+    </button>
+  </div>
+  <div id="vStatus" style="margin-top:12px;"></div>
+
+  <div style="overflow:auto; margin-top:10px; max-height:380px;">
+    <table class="v-table" id="tablesTable" style="display:none;">
+      <thead><tr>
+        <th style="width:36px;"><input type="checkbox" id="selectAll" onclick="toggleAll()"></th>
+        <th>Schema</th><th>Table</th><th>Rows (est.)</th>
+      </tr></thead>
+      <tbody id="tablesBody"></tbody>
+    </table>
+  </div>
+  <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:6px;">
+    <span id="vTablesSelCount" style="font-size:0.76rem; color:#718096;"></span>
+    <div id="vTablesPager" style="display:flex; align-items:center; gap:4px;"></div>
+  </div>
+
+  <div style="overflow:auto; margin-top:16px; max-height:420px;">
+    <table class="v-table" id="resultsTable" style="display:none;">
+      <thead><tr>
+        <th>Source Table</th><th>Target</th><th>Source Rows</th><th>Target Rows</th>
+        <th>Row Match</th><th>Schema</th><th>Status</th><th>Message</th>
+      </tr></thead>
+      <tbody id="resultsBody"></tbody>
+    </table>
+  </div>
+  <div id="vResultsPager" style="display:flex; align-items:center; justify-content:flex-end; gap:4px; margin-top:6px;"></div>
+</div>
+</div>
+
+<div id="vPaneHist" class="v-pane" style="display:none;">
+<!-- ── History ── -->
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+    <h3 style="margin:0;">
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#8E44AD;">history</span>
+      Validation History
+    </h3>
+    <span style="color:#94A3B8; font-size:0.76rem;">Every run is saved to LH_Control.VALIDATION_HISTORY.</span>
+  </div>
+  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px;">
+    <input type="text" id="histSearch" placeholder="Search by table or type…" oninput="vOnHistFilterChange()"
+      style="padding:5px 10px; border:1px solid #E2E8F0; border-radius:6px; font-size:0.8rem; min-width:180px;">
+    <select id="histTypeFilter" onchange="vOnHistFilterChange()" style="padding:5px 8px; border:1px solid #E2E8F0; border-radius:6px; font-size:0.8rem;">
+      <option value="all">All Types</option>
+      <option value="full">Full</option>
+      <option value="row_count">Row Count</option>
+      <option value="schema">Schema</option>
+    </select>
+    <select id="histResultFilter" onchange="vOnHistFilterChange()" style="padding:5px 8px; border:1px solid #E2E8F0; border-radius:6px; font-size:0.8rem;">
+      <option value="all">All Results</option>
+      <option value="passed">Passed</option>
+      <option value="issues">Issues</option>
+    </select>
+    <label style="font-size:0.76rem; color:#718096;">From</label>
+    <input type="date" id="histFrom" onchange="loadHistory()" style="padding:4px 8px; border:1px solid #E2E8F0; border-radius:6px; font-size:0.78rem;">
+    <label style="font-size:0.76rem; color:#718096;">To</label>
+    <input type="date" id="histTo" onchange="loadHistory()" style="padding:4px 8px; border:1px solid #E2E8F0; border-radius:6px; font-size:0.78rem;">
+    <button class="btn btn-outline" style="padding:4px 10px; font-size:0.76rem;" onclick="vClearHistFilters()">Clear</button>
+    <span id="histCount" style="font-size:0.76rem; color:#94A3B8;"></span>
+  </div>
+  <div style="margin-top:10px;">
+    <select id="histRunSelect" style="min-width:320px; max-width:520px; width:100%;" onchange="viewHistoricalRun()">
+      <option value="">— view a historical run —</option>
+    </select>
+  </div>
+  <div style="overflow:auto; margin-top:12px; max-height:420px;">
+    <table class="v-table" id="histTable">
+      <thead><tr><th>Run At</th><th>Type</th><th>Tables</th><th>Passed</th><th>Mismatched</th><th>Errors</th><th>Result</th><th></th></tr></thead>
+      <tbody id="histBody"><tr><td colspan="8" style="color:#94A3B8;">No validation results yet. Run a validation to see history.</td></tr></tbody>
+    </table>
+  </div>
+  <div id="vHistPager" style="display:flex; align-items:center; justify-content:flex-end; gap:4px; margin-top:8px;"></div>
+</div>
+</div>
+
+<style>
+  .v-table { width:100%; border-collapse:collapse; font-size:0.83rem; }
+  .v-table th { text-align:left; padding:8px 12px; color:#64748B; border-bottom:2px solid #E2E8F0; font-weight:600; position:sticky; top:0; background:#fff; z-index:1; }
+  .v-table td { padding:7px 12px; border-bottom:1px solid #EDF2F7; }
+  .v-table tbody tr:hover { background:#F8FAFC; }
+  .vbadge { padding:2px 10px; border-radius:20px; font-size:0.72rem; font-weight:700; }
+  .vbadge.pass { background:#EAFAF1; color:#196F3D; }
+  .vbadge.mismatch { background:#FEF9E7; color:#9A7D0A; }
+  .vbadge.error { background:#FDEDEC; color:#922B21; }
+  .yn.ok { color:#2ECC71; font-weight:700; }
+  .yn.no { color:#E74C3C; font-weight:700; }
+  .yn.na { color:#CBD5E1; }
+  .v-tabs-bar { display:flex; gap:2px; margin-bottom:14px; border-bottom:2px solid #E2E8F0; }
+  .v-tab-btn { display:flex; align-items:center; gap:6px; background:none; border:none; padding:10px 20px; font-size:0.88rem; font-weight:600; color:#718096; cursor:pointer; border-bottom:3px solid transparent; margin-bottom:-2px; border-radius:6px 6px 0 0; }
+  .v-tab-btn:hover { color:#D30E8C; background:#F8FAFC; }
+  .v-tab-btn.active { color:#D30E8C; border-bottom-color:#D30E8C; }
+  .v-pane { animation: vFadeIn .15s ease-in; }
+  @keyframes vFadeIn { from { opacity:0; } to { opacity:1; } }
+</style>
+
+<script>
+const CID = 'default';
+let _histRuns = [];
+/* Pick up ?run_id=... from Data Migration's "→ Validate this run" link */
+const _urlRunId = new URLSearchParams(window.location.search).get('run_id') || '';
+
+// Tab switching between the Run Validation and History panels.
+function vSwitchTab(tab) {
+  const panes = { run: 'vPaneRun', hist: 'vPaneHist' };
+  Object.keys(panes).forEach(t => {
+    const pane = document.getElementById(panes[t]);
+    if (pane) pane.style.display = (t === tab) ? '' : 'none';
+    const btn = document.querySelector('.v-tab-btn[data-tab="' + t + '"]');
+    if (btn) btn.classList.toggle('active', t === tab);
+  });
+}
+
+// Shared "Page X of Y" pager renderer for the Tables / Results / History tables.
+function vRenderPager(containerId, page, totalPages, totalCount, fnName) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  if (totalPages <= 1) {
+    el.innerHTML = totalCount ? `<span style="font-size:0.75rem; color:#94A3B8;">${totalCount} row(s)</span>` : '';
+    return;
+  }
+  el.innerHTML = `
+    <button class="btn btn-outline" style="padding:3px 10px; font-size:0.74rem;" ${page <= 1 ? 'disabled' : ''} onclick="${fnName}(${page - 1})">&lsaquo; Prev</button>
+    <span style="font-size:0.76rem; color:#64748B; margin:0 10px;">Page ${page} of ${totalPages} &middot; ${totalCount} row(s)</span>
+    <button class="btn btn-outline" style="padding:3px 10px; font-size:0.74rem;" ${page >= totalPages ? 'disabled' : ''} onclick="${fnName}(${page + 1})">Next &rsaquo;</button>`;
+}
+
+/* ── Discovery + table selection ── */
+// Full migrated-tables list for the current db/schema selection, plus a
+// selection Set (keyed by SCHEMA.TABLE) that survives pagination so
+// checking rows on page 1 isn't lost when viewing page 2, etc.
+let vAllTables = [];
+let vCheckedTableKeys = new Set();
+let vCurrentDb = '';
+let vTablesPage = 1;
+const vTablesPageSize = 15;
+
+function vTableKey(t) { return (t.schema_name + '.' + t.table_name).toUpperCase(); }
+
+async function loadDatabases() {
+  const el = document.getElementById('vStatus');
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Loading databases…</span>';
+  try {
+    const r = await fetch('/api/snowflake-source/' + CID + '/databases');
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || 'Failed');
+    document.getElementById('dbSelect').innerHTML = '<option value="">— select a database —</option>' +
+      (d.databases||[]).map(x => `<option value="${x}">${x}</option>`).join('');
+    el.innerHTML = '<span style="color:#2ECC71">&#10003; ' + (d.databases||[]).length + ' database(s).</span>';
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + ' — configure the {{ SRC_LBL }} source on the Connection page.</span>';
+  }
+}
+async function onDbChange() {
+  const db = document.getElementById('dbSelect').value;
+  const sch = document.getElementById('schemaSelect');
+  sch.innerHTML = '<option value="">All schemas</option>';
+  if (!db) return;
+  try {
+    const r = await fetch('/api/snowflake-source/' + CID + '/schemas?database=' + encodeURIComponent(db));
+    const d = await r.json();
+    sch.innerHTML = '<option value="">All schemas</option>' + (d.schemas||[]).map(s => `<option value="${s}">${s}</option>`).join('');
+  } catch (e) {}
+}
+async function listTables() {
+  const db = document.getElementById('dbSelect').value;
+  const schema = document.getElementById('schemaSelect').value;
+  const el = document.getElementById('vStatus');
+  if (!db) { el.innerHTML = '<span style="color:#E74C3C">Select a database first.</span>'; return; }
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Listing tables…</span>';
+  try {
+    let url = '/api/snowflake-source/' + CID + '/tables?database=' + encodeURIComponent(db);
+    if (schema) url += '&schema=' + encodeURIComponent(schema);
+    const [r, mr] = await Promise.all([
+      fetch(url),
+      fetch('/api/fabric/' + CID + '/validation/migrated-tables'),
+    ]);
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || 'Failed');
+    const md = mr.ok ? await mr.json() : { tables: [] };
+    const migrated = new Set(md.tables || []);
+    const allTables = d.tables || [];
+    // Only offer tables that actually exist in the Fabric Bronze layer
+    // right now — prevents selecting a table that was never migrated
+    // (or was wiped by "Clean All Data") and getting a confusing
+    // "Target Delta table not found" error later.
+    const tables = allTables.filter(t => migrated.has((t.table_name || '').toUpperCase()));
+    vAllTables = tables;
+    vCurrentDb = db;
+    vCheckedTableKeys = new Set();
+    vTablesPage = 1;
+    vRenderTables();
+    const skipped = allTables.length - tables.length;
+    el.innerHTML = '<span style="color:#2ECC71">&#10003; ' + tables.length + ' migrated table(s) available to validate.</span>'
+      + (skipped > 0 ? ` <span style="color:#94A3B8; font-size:0.78rem;">(${skipped} not yet migrated to Fabric — hidden)</span>` : '');
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+function vToggleTableChecked(key, checked) {
+  if (checked) vCheckedTableKeys.add(key); else vCheckedTableKeys.delete(key);
+  vUpdateTablesSelSummary();
+}
+function vTablesGoToPage(p) { vTablesPage = p; vRenderTables(); }
+
+function vRenderTables() {
+  const body = document.getElementById('tablesBody');
+  const table = document.getElementById('tablesTable');
+  if (!vAllTables.length) {
+    table.style.display = 'none';
+    vUpdateTablesSelSummary();
+    vRenderPager('vTablesPager', 1, 1, 0, 'vTablesGoToPage');
+    return;
+  }
+  table.style.display = '';
+  const totalPages = Math.max(1, Math.ceil(vAllTables.length / vTablesPageSize));
+  vTablesPage = Math.min(Math.max(1, vTablesPage), totalPages);
+  const start = (vTablesPage - 1) * vTablesPageSize;
+  const pageItems = vAllTables.slice(start, start + vTablesPageSize);
+  body.innerHTML = pageItems.map(t => {
+    const key = vTableKey(t);
+    const checked = vCheckedTableKeys.has(key) ? 'checked' : '';
+    return `<tr><td><input type="checkbox" class="tchk" ${checked} data-db="${vCurrentDb}" data-schema="${t.schema_name}" data-table="${t.table_name}" onchange="vToggleTableChecked('${key}', this.checked)"></td>
+     <td>${t.schema_name}</td><td>${t.table_name}</td><td>${(t.row_count_estimate||0).toLocaleString()}</td></tr>`;
+  }).join('');
+  vUpdateTablesSelSummary();
+  vRenderPager('vTablesPager', vTablesPage, totalPages, vAllTables.length, 'vTablesGoToPage');
+}
+
+function vUpdateTablesSelSummary() {
+  const el = document.getElementById('vTablesSelCount');
+  if (!el) return;
+  el.textContent = vAllTables.length ? `${vCheckedTableKeys.size} of ${vAllTables.length} table(s) selected` : '';
+}
+
+function toggleAll() {
+  const on = document.getElementById('selectAll').checked;
+  vCheckedTableKeys = on ? new Set(vAllTables.map(vTableKey)) : new Set();
+  vRenderTables();
+}
+function selectedTables() {
+  return vAllTables.filter(t => vCheckedTableKeys.has(vTableKey(t)))
+    .map(t => ({ database: vCurrentDb, schema: t.schema_name, table: t.table_name }));
+}
+function yn(v) {
+  if (v === null || v === undefined) return '<span class="yn na">—</span>';
+  return v ? '<span class="yn ok">&#10003;</span>' : '<span class="yn no">&#10007;</span>';
+}
+
+// Results table (from a live run, or a historical run selected below) —
+// cached + paginated so a large table selection doesn't produce an
+// unbounded results table.
+let vResultsCache = [];
+let vResultsPage = 1;
+const vResultsPageSize = 15;
+
+function vResultRowHtml(t) {
+  return `<tr><td>${t.table}</td><td>${t.target}</td>
+     <td>${t.source_rows===null||t.source_rows===undefined?'—':t.source_rows.toLocaleString()}</td>
+     <td>${t.target_rows===null||t.target_rows===undefined?'—':t.target_rows.toLocaleString()}</td>
+     <td>${yn(t.row_match)}</td><td>${yn(t.schema_match)}</td>
+     <td><span class="vbadge ${t.status}">${t.status}</span></td>
+     <td style="font-size:0.75rem; color:${t.status==='error'?'#E74C3C':'#718096'}; max-width:260px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="${(t.message||'').replace(/"/g,'&quot;')}">${t.message||''}</td></tr>`;
+}
+function vSetResults(list) {
+  vResultsCache = list || [];
+  vResultsPage = 1;
+  vRenderResultsTable();
+}
+function vResultsGoToPage(p) { vResultsPage = p; vRenderResultsTable(); }
+function vRenderResultsTable() {
+  const body = document.getElementById('resultsBody');
+  const table = document.getElementById('resultsTable');
+  table.style.display = '';
+  if (!vResultsCache.length) {
+    body.innerHTML = '<tr><td colspan="8" style="color:#94A3B8;">No results.</td></tr>';
+    vRenderPager('vResultsPager', 1, 1, 0, 'vResultsGoToPage');
+    return;
+  }
+  const totalPages = Math.max(1, Math.ceil(vResultsCache.length / vResultsPageSize));
+  vResultsPage = Math.min(Math.max(1, vResultsPage), totalPages);
+  const start = (vResultsPage - 1) * vResultsPageSize;
+  body.innerHTML = vResultsCache.slice(start, start + vResultsPageSize).map(vResultRowHtml).join('');
+  vRenderPager('vResultsPager', vResultsPage, totalPages, vResultsCache.length, 'vResultsGoToPage');
+}
+
+/* ── Run validation ── */
+let _valPollTimer = null;
+const VAL_POLL_INTERVAL = 5000;
+
+async function restoreActiveValidation() {
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/validation/active');
+    if (!r.ok) return;
+    const d = await r.json();
+    if (!d.run) return;
+    const run = d.run;
+    const el = document.getElementById('vStatus');
+    if (d.active) {
+      el.innerHTML = `<span style="color:#D30E8C"><span class="spinner"></span>
+        Validation in progress…
+        <span style="font-size:0.78rem; color:#718096;">(started ${(run.run_at||'').replace('T',' ').substring(0,19)})</span></span>`;
+      startPollValidation();
+    } else if (run.run_at) {
+      // Show last completed result
+      const color = run.success ? '#2ECC71' : '#E67E22';
+      const icon  = run.success ? '✓' : '⚠';
+      el.innerHTML = `<span style="color:${color}">${icon} Last run: ${run.passed||0}/${run.total||0} passed</span>`
+        + ` <span style="font-size:0.78rem; color:#718096;">${(run.run_at||'').replace('T',' ').substring(0,19)}</span>`;
+    }
+  } catch (e) {}
+}
+
+function startPollValidation() {
+  if (_valPollTimer) clearInterval(_valPollTimer);
+  _valPollTimer = setInterval(pollActiveValidation, VAL_POLL_INTERVAL);
+}
+
+async function pollActiveValidation() {
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/validation/active');
+    if (!r.ok) return;
+    const d = await r.json();
+    if (!d.active) {
+      clearInterval(_valPollTimer); _valPollTimer = null;
+      const run = d.run;
+      if (run) {
+        const color = run.success ? '#2ECC71' : '#E67E22';
+        const icon  = run.success ? '✓' : '⚠';
+        document.getElementById('vStatus').innerHTML =
+          `<span style="color:${color}">${icon} Validation complete: ${run.passed||0}/${run.total||0} passed</span>`;
+      }
+      loadHistory();
+    }
+  } catch (e) {}
+}
+
+async function runValidation() {
+  const tables = selectedTables();
+  const el = document.getElementById('vStatus');
+  if (!tables.length) { el.innerHTML = '<span style="color:#E74C3C">Select at least one table (List Tables → tick rows).</span>'; return; }
+  const payload = {
+    tables,
+    validation_type: document.getElementById('vType').value,
+    sample_pct: parseInt(document.getElementById('samplePct').value) || 100,
+    run_id: _urlRunId || undefined
+  };
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Validating ' + tables.length + ' table(s)'
+    + (_urlRunId ? ` linked to run <strong>${_urlRunId}</strong>` : '') + '…</span>';
+  // Start polling so navigation-back shows progress
+  startPollValidation();
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/validation/run', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
+    });
+    const d = await r.json();
+    clearInterval(_valPollTimer); _valPollTimer = null;
+    vSetResults(d.results || []);
+    const runIdNote = (d.run_id || _urlRunId)
+      ? ` &nbsp;<span style="font-size:0.78rem; color:#718096;">Run ID: <strong>${d.run_id || _urlRunId}</strong></span>`
+        + ` <a href="/monitoring" style="font-size:0.78rem; color:#D30E8C;">→ View in Monitoring</a>`
+      : '';
+    el.innerHTML = (d.success
+      ? '<span style="color:#2ECC71">&#10003; ' + d.message + '</span>'
+      : '<span style="color:#E67E22;">' + (d.message || 'Completed with issues') + '</span>')
+      + runIdNote;
+    loadHistory();
+  } catch (e) {
+    clearInterval(_valPollTimer); _valPollTimer = null;
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+
+/* ── History ── */
+// Full history list from LH_Control.VALIDATION_HISTORY, plus client-side
+// search/type/result filtering and pagination (mirrors the Job Scheduler
+// page's Schedules panel filter for consistency).
+let vHistPage = 1;
+const vHistPageSize = 10;
+
+async function loadHistory() {
+  const from = document.getElementById('histFrom').value;
+  const to = document.getElementById('histTo').value;
+  // Show a loading state immediately — LH_Control reads can take a few
+  // seconds, and without this the table looked "stuck empty" right after
+  // a validation run completed (the run result showed instantly via
+  // vStatus, but history hadn't finished its own round-trip yet).
+  document.getElementById('histBody').innerHTML =
+    '<tr><td colspan="8" style="color:#94A3B8;"><span class="spinner"></span> Loading history\u2026</td></tr>';
+  let url = '/api/fabric/' + CID + '/validation/history';
+  const q = [];
+  if (from) q.push('date_from=' + from);
+  if (to) q.push('date_to=' + to);
+  if (q.length) url += '?' + q.join('&');
+  try {
+    const r = await fetch(url);
+    const d = await r.json();
+    _histRuns = d.history || [];
+    vHistPage = 1;
+    vRenderHistoryTable();
+    vRenderHistDropdown();
+  } catch (e) {
+    document.getElementById('histBody').innerHTML =
+      '<tr><td colspan="8" style="color:#E74C3C;">Failed to load history.</td></tr>';
+  }
+}
+
+function vRenderHistDropdown() {
+  const sel = document.getElementById('histRunSelect');
+  const current = sel.value;
+  sel.innerHTML = '<option value="">— view a historical run —</option>' +
+    _histRuns.map((h, i) => {
+      const when = (h.run_at || '').replace('T', ' ').substring(0, 16);
+      const outcome = h.success ? 'passed' : 'issues';
+      const firstTable = (h.results && h.results[0] && h.results[0].table) ? h.results[0].table.split('.').pop() : '';
+      const label = `${when} · ${h.validation_type} · ${h.total} table${h.total === 1 ? '' : 's'}` +
+        (firstTable ? (h.total > 1 ? ` (${firstTable} +${h.total - 1})` : ` (${firstTable})`) : '') +
+        ` · ${outcome}`;
+      return `<option value="${i}">${label}</option>`;
+    }).join('');
+  if (current && [...sel.options].some(o => o.value === current)) sel.value = current;
+}
+
+function vOnHistFilterChange() { vHistPage = 1; vRenderHistoryTable(); }
+function vHistGoToPage(p) { vHistPage = p; vRenderHistoryTable(); }
+
+function vClearHistFilters() {
+  document.getElementById('histSearch').value = '';
+  document.getElementById('histTypeFilter').value = 'all';
+  document.getElementById('histResultFilter').value = 'all';
+  document.getElementById('histFrom').value = '';
+  document.getElementById('histTo').value = '';
+  loadHistory();
+}
+
+function vRenderHistoryTable() {
+  const search = (document.getElementById('histSearch').value || '').trim().toLowerCase();
+  const typeFilter = document.getElementById('histTypeFilter').value;
+  const resultFilter = document.getElementById('histResultFilter').value;
+  let rows = _histRuns || [];
+  if (search) {
+    rows = rows.filter(h => {
+      const tables = (h.results || []).map(r => (r.table || '').toLowerCase()).join(' ');
+      return tables.includes(search) || (h.validation_type || '').toLowerCase().includes(search);
+    });
+  }
+  if (typeFilter !== 'all') rows = rows.filter(h => h.validation_type === typeFilter);
+  if (resultFilter !== 'all') rows = rows.filter(h => (resultFilter === 'passed') === !!h.success);
+  document.getElementById('histCount').textContent = _histRuns.length
+    ? `${rows.length} of ${_histRuns.length} run(s)` : '';
+
+  const totalPages = Math.max(1, Math.ceil(rows.length / vHistPageSize));
+  vHistPage = Math.min(Math.max(1, vHistPage), totalPages);
+  const start = (vHistPage - 1) * vHistPageSize;
+  const pageRows = rows.slice(start, start + vHistPageSize);
+
+  document.getElementById('histBody').innerHTML = pageRows.map(h => {
+      const res = h.success ? '<span class="vbadge pass">passed</span>' : '<span class="vbadge mismatch">issues</span>';
+      const when = (h.run_at||'').replace('T',' ').substring(0,19);
+      return `<tr><td>${when}</td><td>${h.validation_type}</td><td>${h.total}</td>
+        <td>${h.passed}</td><td>${h.mismatched}</td><td>${h.errors}</td><td>${res}</td>
+        <td><a href="#" onclick="deleteHistoryRun('${h.run_at}'); return false;" title="Delete this history entry"
+              style="color:#E74C3C; text-decoration:none;">
+          <span class="material-icons-outlined" style="font-size:16px; vertical-align:middle;">delete_outline</span></a></td></tr>`;
+    }).join('') || `<tr><td colspan="8" style="color:#94A3B8;">${_histRuns.length ? 'No history matches the current filter.' : 'No validation results yet. Run a validation to see history.'}</td></tr>`;
+  vRenderPager('vHistPager', vHistPage, totalPages, rows.length, 'vHistGoToPage');
+}
+
+/* ── View a selected historical run's full results ── */
+function viewHistoricalRun() {
+  const idx = document.getElementById('histRunSelect').value;
+  const el = document.getElementById('vStatus');
+  if (idx === '') return;
+  const h = _histRuns[parseInt(idx)];
+  if (!h) return;
+  vSetResults(h.results || []);
+  const when = (h.run_at || '').replace('T', ' ').substring(0, 19);
+  el.innerHTML = `<span style="color:#D30E8C">Showing historical run from ${when} — ${h.passed}/${h.total} passed.</span>`;
+  document.getElementById('resultsTable').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+/* ── Delete a single (stale/erroneous) history entry ── */
+async function deleteHistoryRun(runAt) {
+  if (!confirm('Delete this validation history entry? This cannot be undone.')) return;
+  const el = document.getElementById('vStatus');
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/validation/history?run_at=' + encodeURIComponent(runAt), { method: 'DELETE' });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || 'Delete failed');
+    el.innerHTML = '<span style="color:#2ECC71">&#10003; History entry deleted.</span>';
+    loadHistory();
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+
+
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('dbSelect').addEventListener('change', onDbChange);
+  loadDatabases(); loadHistory();
+  restoreActiveValidation();
+  if (_urlRunId) {
+    const el = document.getElementById('vStatus');
+    el.innerHTML = `<span style="background:#FDF2F8; color:#8A1F78; padding:4px 12px; border-radius:6px;
+      font-size:0.82rem; border:1px solid #F7CDE5;">
+      <span class="material-icons-outlined" style="font-size:14px; vertical-align:middle;">link</span>
+      Linked to Run ID: <strong>${_urlRunId}</strong> — select tables and click Run Validation to validate.
+    </span>`;
+  }
+});
+</script>
+
+{% else %}
+<div class="cart-header">
+  <h1><span class="step-num">{{ step }}</span> Validation</h1>
+  <p>Validate migrated data &mdash; row counts, checksums, and schema comparison. Plans &amp; results are stored in Snowflake for cross-environment history tracking.</p>
+</div>
+
+<!-- ═══════ Plan Management ═══════ -->
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+    <h3 style="margin:0;">
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">assignment</span>
+      Validation Plans
+    </h3>
+    <div style="display:flex; gap:8px;">
+      <button class="btn btn-sm" onclick="createPlan()" style="padding:6px 12px; font-size:0.8rem;">
+        <span class="material-icons-outlined" style="font-size:14px">add_circle</span> Create Plan
+      </button>
+      <button class="btn btn-sm" onclick="syncPlans()" style="padding:6px 12px; font-size:0.8rem;" title="Sync in-memory migration runs to Snowflake">
+        <span class="material-icons-outlined" style="font-size:14px">sync</span> Sync to Snowflake
+      </button>
+      <button class="btn btn-sm" onclick="loadPlans()" style="padding:6px 12px; font-size:0.8rem;">
+        <span class="material-icons-outlined" style="font-size:14px">refresh</span> Refresh
+      </button>
+    </div>
+  </div>
+  <span id="planActionStatus" style="font-size:0.82rem;"></span>
+
+  <!-- Plan List Table -->
+  <div id="planListContainer" style="margin-top:10px;">
+    <p style="color:#D30E8C; font-size:0.85rem;"><span class="spinner"></span> Loading plans from Snowflake&hellip;</p>
+  </div>
+  <p id="noPlanMsg" style="display:none; color:#F39C12; font-size:0.82rem; margin-top:8px;">
+    No plans found. Click "Create Plan" to create one from configured tables, or run a migration from <a href="/data-migration" style="color:#D30E8C;">Data Migration</a> first and then "Sync to Snowflake".
+  </p>
+</div>
+
+<!-- ═══════ Run Validation ═══════ -->
+<div class="card">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#2ECC71;">verified</span>
+    Run Validation
+  </h3>
+  <div class="form-grid" style="margin-bottom:14px;">
+    <div class="form-group">
+      <label>Source Connection</label>
+      <select id="srcSelect"><option value="">Loading sources&hellip;</option></select>
+    </div>
+    <div class="form-group">
+      <label>Validation Type</label>
+      <select id="valType">
+        <option value="full">Full Validation (Row Count + Checksum + Schema)</option>
+        <option value="row_count">Row Count Only</option>
+        <option value="checksum">Checksum Only</option>
+        <option value="schema">Schema Compare Only</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>Select Plan</label>
+      <select id="planSelect">
+        <option value="">Loading plans&hellip;</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>Sample %</label>
+      <input type="number" id="samplePct" value="100" min="1" max="100">
+    </div>
+  </div>
+  <button class="btn btn-primary" id="valBtn" onclick="runValidation()">
+    <span class="material-icons-outlined" style="font-size:16px">verified</span>
+    Run Validation
+  </button>
+  <span id="valStatus" style="margin-left:12px;"></span>
+</div>
+
+<!-- ═══════ Validation History ═══════ -->
+<div class="card" id="historyCard" style="display:none;">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+    <h3 style="margin:0;">
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#9B59B6;">history</span>
+      Validation History
+    </h3>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <input type="date" id="histDateFrom" onchange="loadHistory()" style="font-size:0.8rem; padding:4px 8px;">
+      <span style="color:#718096;">to</span>
+      <input type="date" id="histDateTo" onchange="loadHistory()" style="font-size:0.8rem; padding:4px 8px;">
+    </div>
+  </div>
+  <div id="historyContainer"></div>
+</div>
+
+<!-- Plan Details -->
+<div class="card" id="planDetailCard" style="display:none;">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">info</span>
+    Selected Plan Details
+  </h3>
+  <div id="planDetailContent"></div>
+</div>
+
+<!-- Summary -->
+<div class="card" id="summaryCard" style="display:none;">
+  <h3>Validation Summary</h3>
+  <div id="summaryStatus" style="margin-bottom:12px;"></div>
+  <div class="form-grid">
+    <div class="card" style="text-align:center; padding:20px;">
+      <div style="font-size:2.4rem; font-weight:700;" id="passRate">--</div>
+      <div style="color:#718096; font-size:0.82rem;">Pass Rate</div>
+    </div>
+    <div class="card" style="text-align:center; padding:20px;">
+      <div style="font-size:2.4rem; font-weight:700; color:#2ECC71;" id="passCount">--</div>
+      <div style="color:#718096; font-size:0.82rem;">Passed</div>
+    </div>
+    <div class="card" style="text-align:center; padding:20px;">
+      <div style="font-size:2.4rem; font-weight:700; color:#E74C3C;" id="failCount">--</div>
+      <div style="color:#718096; font-size:0.82rem;">Failed</div>
+    </div>
+    <div class="card" style="text-align:center; padding:20px;">
+      <div style="font-size:2.4rem; font-weight:700;" id="totalChecks">--</div>
+      <div style="color:#718096; font-size:0.82rem;">Total Checks</div>
+    </div>
+  </div>
+</div>
+
+<!-- Row Count Comparison -->
+<div class="card" id="rowCountCard" style="display:none;">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">table_rows</span>
+    Row Count Comparison
+  </h3>
+  <div id="rowCountTable"></div>
+</div>
+
+<!-- Checksum Results -->
+<div class="card" id="checksumCard" style="display:none;">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#9B59B6;">fingerprint</span>
+    Checksum Results
+  </h3>
+  <div id="checksumTable"></div>
+</div>
+
+<!-- Schema Comparison -->
+<div class="card" id="schemaCard" style="display:none;">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#F39C12;">schema</span>
+    Schema Comparison
+  </h3>
+  <div id="schemaTable"></div>
+</div>
+
+<style>
+#planSelect { min-width:0; }
+#planSelect option { font-size:0.82rem; }
+.plan-chip { display:inline-block; padding:2px 8px; border-radius:8px; font-size:0.72rem; font-weight:600; }
+.plan-chip-mig  { background:#FDF2F8; color:#8A1F78; }
+.plan-chip-data { background:#FEF3C7; color:#92400E; }
+.plan-chip-st { padding:2px 8px; border-radius:8px; font-size:0.7rem; font-weight:700; text-transform:uppercase; }
+.plan-st-completed { background:#C6F6D5; color:#22543D; }
+.plan-st-running   { background:#F7CDE5; color:#8A1F78; }
+.plan-st-failed, .plan-st-partially_failed { background:#FED7D7; color:#9B2C2C; }
+.plan-st-cancelled { background:#E2E8F0; color:#4A5568; }
+.plan-st-pending   { background:#EDF2F7; color:#718096; }
+.val-pass { color:#2ECC71; font-weight:700; }
+.val-fail { color:#E74C3C; font-weight:700; }
+.hist-table { width:100%; border-collapse:collapse; font-size:0.82rem; }
+.hist-table th { text-align:left; padding:8px; border-bottom:2px solid #E2E8F0; background:#F7FAFC; font-size:0.78rem; color:#4A5568; }
+.hist-table td { padding:7px 8px; border-bottom:1px solid #EDF2F7; }
+.hist-table tr:hover { background:#F0FFF4; cursor:pointer; }
+.plan-list-table { width:100%; border-collapse:collapse; font-size:0.82rem; }
+.plan-list-table th { text-align:left; padding:7px 8px; border-bottom:2px solid #E2E8F0; background:#F7FAFC; font-size:0.78rem; color:#4A5568; }
+.plan-list-table td { padding:6px 8px; border-bottom:1px solid #EDF2F7; }
+.plan-list-table tr:hover { background:#FDF2F8; }
+.badge-pass { background:#C6F6D5; color:#22543D; padding:2px 8px; border-radius:10px; font-size:0.72rem; font-weight:600; }
+.badge-fail { background:#FED7D7; color:#9B2C2C; padding:2px 8px; border-radius:10px; font-size:0.72rem; font-weight:600; }
+.badge-warn { background:#FEF3C7; color:#92400E; padding:2px 8px; border-radius:10px; font-size:0.72rem; font-weight:600; }
+</style>
+
+<script>
+const API = '/api';
+const CID = 'default';
+let allPlans = [];
+let allHistory = [];
+let _assessCols = {};
+
+function parseError(err) {
+  if (typeof err === 'string') return err;
+  if (err && err.detail) {
+    if (typeof err.detail === 'string') return err.detail;
+    if (Array.isArray(err.detail)) return err.detail.map(e => (e.loc ? e.loc.join('.') + ': ' : '') + (e.msg || '')).join('; ');
+  }
+  return JSON.stringify(err);
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  loadSources();
+  loadPlans();
+  loadHistory();
+});
+
+/* ═══════ Source Connections ═══════ */
+async function loadSources() {
+  try {
+    const r = await fetch(`${API}/settings/${CID}/sources`);
+    const sources = await r.json();
+    const sel = document.getElementById('srcSelect');
+    if (!sources || !sources.length) {
+      sel.innerHTML = '<option value="">No sources configured</option>';
+      return;
+    }
+    sel.innerHTML = sources.map(s => {
+      const c = s.connection || s;
+      const sid = c.source_id || s.source_id || '';
+      const label = (c.database || '') + ' (' + (c.host || '') + ')';
+      return `<option value="${sid}">${label}</option>`;
+    }).join('');
+  } catch (e) {
+    document.getElementById('srcSelect').innerHTML = '<option value="">Failed to load sources</option>';
+  }
+}
+
+/* ═══════ Plan List (Snowflake-backed) ═══════ */
+async function loadPlans() {
+  const container = document.getElementById('planListContainer');
+  const sel = document.getElementById('planSelect');
+  const noMsg = document.getElementById('noPlanMsg');
+  container.innerHTML = '<p style="color:#D30E8C; font-size:0.85rem;"><span class="spinner"></span> Loading plans from Snowflake&hellip;</p>';
+  sel.innerHTML = '<option value="">Loading plans...</option>';
+  noMsg.style.display = 'none';
+
+  try {
+    const r = await fetch(`${API}/validation/${CID}/plans`);
+    allPlans = await r.json();
+
+    if (!allPlans.length) {
+      container.innerHTML = '';
+      sel.innerHTML = '<option value="">-- No plans available --</option>';
+      noMsg.style.display = '';
+      document.getElementById('planDetailCard').style.display = 'none';
+      return;
+    }
+
+    // Render plan list table
+    let h = '<table class="plan-list-table"><thead><tr>';
+    h += '<th>Plan ID</th><th>Source</th><th>Status</th><th>Tables</th><th>Created</th>';
+    h += '</tr></thead><tbody>';
+    allPlans.forEach(p => {
+      const srcClass = p.source === 'Data Migration' ? 'plan-chip-data' : 'plan-chip-mig';
+      const stClass = 'plan-st-' + p.status;
+      h += `<tr onclick="selectPlanFromTable('${p.plan_id}')">
+        <td><code style="font-size:0.78rem; background:#EDF2F7; padding:2px 6px; border-radius:4px;">${p.plan_id.length > 20 ? p.plan_id.substring(0, 18) + '...' : p.plan_id}</code></td>
+        <td><span class="plan-chip ${srcClass}">${p.source || 'Migration'}</span></td>
+        <td><span class="plan-chip-st ${stClass}">${p.status}</span></td>
+        <td>${p.tables} tables</td>
+        <td style="color:#718096; font-size:0.78rem;">${p.date || ''}</td>
+      </tr>`;
+    });
+    h += '</tbody></table>';
+    container.innerHTML = h;
+
+    // Populate dropdown
+    let opts = '<option value="">-- Select a Plan --</option>';
+    allPlans.forEach(p => {
+      const stIcon = p.status === 'completed' ? '\u2705' : p.status === 'running' ? '\uD83D\uDD04' : '\u26A0\uFE0F';
+      opts += `<option value="${p.plan_id}">${stIcon} ${p.plan_id} | ${p.tables} tables | ${p.date}</option>`;
+    });
+    sel.innerHTML = opts;
+    sel.onchange = function() { showPlanDetail(this.value); };
+  } catch (e) {
+    container.innerHTML = `<p style="color:#E74C3C; font-size:0.82rem;">Failed to load plans: ${e.message}</p>`;
+    sel.innerHTML = '<option value="">Failed to load plans</option>';
+  }
+}
+
+function selectPlanFromTable(planId) {
+  const sel = document.getElementById('planSelect');
+  sel.value = planId;
+  showPlanDetail(planId);
+}
+
+/* ═══════ Create Plan ═══════ */
+async function createPlan() {
+  const stEl = document.getElementById('planActionStatus');
+  stEl.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Creating plan from configured tables&hellip;</span>';
+  try {
+    const r = await fetch(`${API}/validation/${CID}/plans`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source: 'Manual' })
+    });
+    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(parseError(e)); }
+    const data = await r.json();
+    stEl.innerHTML = `<span style="color:#2ECC71">&#10003; Plan created: <code>${data.plan_id}</code></span>`;
+    loadPlans();
+  } catch (e) {
+    stEl.innerHTML = `<span style="color:#E74C3C">&#10007; ${e.message}</span>`;
+  }
+}
+
+/* ═══════ Sync Plans ═══════ */
+async function syncPlans() {
+  const stEl = document.getElementById('planActionStatus');
+  stEl.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Syncing in-memory runs to Snowflake&hellip;</span>';
+  try {
+    const r = await fetch(`${API}/validation/${CID}/sync-plans`, { method: 'POST' });
+    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(parseError(e)); }
+    const data = await r.json();
+    stEl.innerHTML = `<span style="color:#2ECC71">&#10003; Synced ${data.synced || 0} plan(s) to Snowflake</span>`;
+    loadPlans();
+  } catch (e) {
+    stEl.innerHTML = `<span style="color:#E74C3C">&#10007; ${e.message}</span>`;
+  }
+}
+
+/* ═══════ Show Plan Detail ═══════ */
+function showPlanDetail(planId) {
+  const card = document.getElementById('planDetailCard');
+  if (!planId) { card.style.display = 'none'; return; }
+  const plan = allPlans.find(p => p.plan_id === planId);
+  if (!plan) { card.style.display = 'none'; return; }
+
+  const srcClass = plan.source === 'Data Migration' ? 'plan-chip-data' : 'plan-chip-mig';
+  const stClass = 'plan-st-' + plan.status;
+
+  document.getElementById('planDetailContent').innerHTML = `
+    <div style="display:flex; gap:20px; flex-wrap:wrap; align-items:center;">
+      <div><strong>Plan ID:</strong> <code style="background:#EDF2F7; padding:2px 8px; border-radius:4px; font-size:0.82rem;">${plan.plan_id}</code></div>
+      <div><strong>Source:</strong> <span class="plan-chip ${srcClass}">${plan.source}</span></div>
+      <div><strong>Status:</strong> <span class="plan-chip-st ${stClass}">${plan.status}</span></div>
+      <div><strong>Tables:</strong> ${plan.tables}</div>
+      <div><strong>Date:</strong> ${plan.date}</div>
+    </div>`;
+  card.style.display = '';
+}
+
+/* ═══════ Validation History (from Snowflake) ═══════ */
+async function loadHistory() {
+  const card = document.getElementById('historyCard');
+  const container = document.getElementById('historyContainer');
+
+  try {
+    let url = `${API}/validation/${CID}/results`;
+    const params = [];
+    const df = document.getElementById('histDateFrom').value;
+    const dt = document.getElementById('histDateTo').value;
+    if (df) params.push(`date_from=${df}`);
+    if (dt) params.push(`date_to=${dt}`);
+    if (params.length) url += '?' + params.join('&');
+
+    const r = await fetch(url);
+    if (!r.ok) throw new Error('Failed to fetch history');
+    allHistory = await r.json();
+
+    if (!allHistory.length) {
+      container.innerHTML = '<p style="color:#718096; font-size:0.82rem;">No validation results yet. Run a validation to see history here.</p>';
+      card.style.display = '';
+      return;
+    }
+
+    let h = '<table class="hist-table"><thead><tr>';
+    h += '<th>Result ID</th><th>Plan ID</th><th>Type</th><th>Status</th><th>Passed</th><th>Failed</th><th>Date</th>';
+    h += '</tr></thead><tbody>';
+    allHistory.forEach(item => {
+      const stBadge = item.overall_status === 'pass' ? 'badge-pass'
+        : item.overall_status === 'fail' ? 'badge-fail' : 'badge-warn';
+      h += `<tr onclick="viewResultDetail('${item.result_id}')">
+        <td><code style="font-size:0.75rem;">${(item.result_id || '').substring(0, 12)}...</code></td>
+        <td><code style="font-size:0.75rem;">${(item.plan_id || '').substring(0, 16)}...</code></td>
+        <td>${item.validation_type || 'full'}</td>
+        <td><span class="${stBadge}">${item.overall_status || '?'}</span></td>
+        <td style="color:#2ECC71; font-weight:600;">${item.passed || 0}</td>
+        <td style="color:#E74C3C; font-weight:600;">${item.failed || 0}</td>
+        <td style="color:#718096; font-size:0.78rem;">${item.created_at || ''}</td>
+      </tr>`;
+    });
+    h += '</tbody></table>';
+    container.innerHTML = h;
+    card.style.display = '';
+  } catch (e) {
+    container.innerHTML = `<p style="color:#E74C3C; font-size:0.82rem;">${e.message}</p>`;
+    card.style.display = '';
+  }
+}
+
+/* View a historical result detail */
+async function viewResultDetail(resultId) {
+  try {
+    const r = await fetch(`${API}/validation/${CID}/results/${resultId}`);
+    if (!r.ok) throw new Error('Failed to load result detail');
+    const d = await r.json();
+
+    // Render the full validation results using existing renderers
+    renderSummary(d);
+    if (d.row_counts && d.row_counts.length) renderRowCounts(d.row_counts);
+    if (d.checksums && d.checksums.length) renderChecksums(d.checksums);
+    if (d.schema_comparisons && d.schema_comparisons.length) renderSchemaComparisons(d.schema_comparisons);
+
+    // Scroll to summary
+    document.getElementById('summaryCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    alert('Error loading result: ' + e.message);
+  }
+}
+
+/* ═══════ Run Validation ═══════ */
+async function runValidation() {
+  const sid = document.getElementById('srcSelect').value;
+  const planId = document.getElementById('planSelect').value;
+  const el = document.getElementById('valStatus');
+  if (!sid) { el.innerHTML = '<span style="color:#E74C3C">Please select a source connection.</span>'; return; }
+  if (!planId) { el.innerHTML = '<span style="color:#E74C3C">Please select a Plan.</span>'; return; }
+
+  const btn = document.getElementById('valBtn');
+  btn.disabled = true;
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Running validation &mdash; querying Source &amp; Snowflake&hellip;</span>';
+
+  ['summaryCard','rowCountCard','checksumCard','schemaCard'].forEach(id => {
+    document.getElementById(id).style.display = 'none';
+  });
+
+  const body = {
+    validation_type: document.getElementById('valType').value,
+    sample_percent: parseInt(document.getElementById('samplePct').value)
+  };
+
+  try {
+    const r = await fetch(`${API}/validation/${CID}/${sid}/${planId}/run`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(parseError(e)); }
+    const d = await r.json();
+    el.innerHTML = '<span style="color:#2ECC71">&#10003; Validation complete &mdash; saved to Snowflake</span>';
+
+    try {
+      const ar = await fetch(`${API}/assessment/${CID}/${sid}/columns`);
+      if (ar.ok) _assessCols = await ar.json();
+    } catch (_) {}
+
+    renderSummary(d);
+    if (d.row_counts && d.row_counts.length) renderRowCounts(d.row_counts);
+    if (d.checksums && d.checksums.length) renderChecksums(d.checksums);
+    if (d.schema_comparisons && d.schema_comparisons.length) renderSchemaComparisons(d.schema_comparisons);
+
+    // Refresh history to show the new result
+    loadHistory();
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+  btn.disabled = false;
+}
+
+function renderSummary(d) {
+  const p = d.passed || 0;
+  const f = d.failed || 0;
+  const total = p + f;
+  const rate = total > 0 ? Math.round((p / total) * 100) : 0;
+  const rateEl = document.getElementById('passRate');
+  rateEl.textContent = rate + '%';
+  rateEl.style.color = rate === 100 ? '#2ECC71' : rate >= 80 ? '#F39C12' : '#E74C3C';
+  document.getElementById('passCount').textContent = p;
+  document.getElementById('failCount').textContent = f;
+  document.getElementById('totalChecks').textContent = total;
+
+  const stEl = document.getElementById('summaryStatus');
+  const st = d.overall_status || 'skipped';
+  const stColor = st === 'pass' ? '#2ECC71' : st === 'warning' ? '#F39C12' : st === 'fail' ? '#E74C3C' : '#718096';
+  stEl.innerHTML = `<span style="background:${stColor}20; color:${stColor}; padding:4px 14px; border-radius:8px; font-size:0.85rem; font-weight:700;">${st.toUpperCase()}</span>
+    <span style="color:#718096; font-size:0.82rem; margin-left:10px;">${d.summary || ''}</span>`;
+  document.getElementById('summaryCard').style.display = '';
+}
+
+function renderRowCounts(rows) {
+  let h = '<table style="width:100%; border-collapse:collapse; font-size:0.83rem;">';
+  h += '<thead><tr>';
+  h += '<th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Table</th>';
+  h += '<th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Primary Key</th>';
+  h += '<th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">PI Columns</th>';
+  h += '<th style="text-align:right; padding:8px; border-bottom:2px solid #E2E8F0;">Source Rows</th>';
+  h += '<th style="text-align:right; padding:8px; border-bottom:2px solid #E2E8F0;">Target Rows (RAW)</th>';
+  h += '<th style="text-align:right; padding:8px; border-bottom:2px solid #E2E8F0;">Diff</th>';
+  h += '<th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Status</th>';
+  h += '</tr></thead><tbody>';
+  rows.forEach(r => {
+    const diff = r.difference !== undefined ? r.difference : ((r.target_count||0) - (r.source_count||0));
+    const ok = diff === 0 && r.source_count >= 0;
+    // Look up assessment metadata for this table
+    const tblName = r.table_name || '';
+    const meta = _assessCols[tblName] || _assessCols[tblName.replace(/^.*?\./, '')] || {};
+    const pkDisplay = meta.pk || meta.suggested_pk || '<span style="color:#A0AEC0">—</span>';
+    const piCols = (meta.pi_columns || []);
+    const piDisplay = piCols.length
+      ? piCols.map(c => `<code style="font-size:0.72rem; background:#FDE8E8; padding:1px 5px; border-radius:3px; color:#C0392B;">${c}</code>`).join(' ')
+      : '<span style="color:#2ECC71; font-size:0.75rem;">None</span>';
+    h += `<tr style="border-bottom:1px solid #E2E8F0;">
+      <td style="padding:7px 8px; font-weight:500;">${tblName}</td>
+      <td style="padding:7px 8px;"><code style="font-size:0.78rem; background:#FDF2F8; padding:2px 6px; border-radius:4px; color:#8A1F78;">${pkDisplay}</code></td>
+      <td style="padding:7px 8px;">${piDisplay}</td>
+      <td style="padding:7px 8px; text-align:right;">${r.source_count >= 0 ? r.source_count.toLocaleString() : 'ERROR'}</td>
+      <td style="padding:7px 8px; text-align:right;">${r.target_count >= 0 ? r.target_count.toLocaleString() : 'ERROR'}</td>
+      <td style="padding:7px 8px; text-align:right; color:${ok ? '#2ECC71' : '#E74C3C'}; font-weight:600;">${diff >= 0 ? '+' : ''}${diff.toLocaleString()}</td>
+      <td style="padding:7px 8px; text-align:center;">
+        <span style="color:${ok ? '#2ECC71' : '#E74C3C'}; font-weight:600;">${ok ? '&#10003; Match' : '&#10007; Mismatch'}</span>
+      </td>
+    </tr>`;
+  });
+  h += '</tbody></table>';
+  document.getElementById('rowCountTable').innerHTML = h;
+  document.getElementById('rowCountCard').style.display = '';
+}
+
+function renderChecksums(checks) {
+  let h = '<table style="width:100%; border-collapse:collapse; font-size:0.83rem;">';
+  h += '<thead><tr>';
+  h += '<th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Table</th>';
+  h += '<th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Column</th>';
+  h += '<th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Source Hash</th>';
+  h += '<th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Target Hash</th>';
+  h += '<th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Status</th>';
+  h += '</tr></thead><tbody>';
+  checks.forEach(c => {
+    const ok = c.match !== false;
+    h += `<tr style="border-bottom:1px solid #E2E8F0;">
+      <td style="padding:7px 8px; font-weight:500;">${c.table_name || ''}</td>
+      <td style="padding:7px 8px;">${c.column_name || '*'}</td>
+      <td style="padding:7px 8px; font-family:monospace; font-size:0.75rem;">${c.source_checksum || '-'}</td>
+      <td style="padding:7px 8px; font-family:monospace; font-size:0.75rem;">${c.target_checksum || '-'}</td>
+      <td style="padding:7px 8px; text-align:center;">
+        <span class="${ok ? 'val-pass' : 'val-fail'}">${ok ? '&#10003; Match' : '&#10007; Mismatch'}</span>
+      </td>
+    </tr>`;
+  });
+  h += '</tbody></table>';
+  h += '<p style="color:#718096; font-size:0.75rem; margin-top:6px;">Note: Source uses CHECKSUM_AGG, Target uses HASH_AGG &mdash; hash values differ by algorithm. Match is inferred from non-zero results.</p>';
+  document.getElementById('checksumTable').innerHTML = h;
+  document.getElementById('checksumCard').style.display = '';
+}
+
+function renderSchemaComparisons(comparisons) {
+  let h = '';
+  comparisons.forEach(sc => {
+    const stColor = sc.status === 'pass' ? '#2ECC71' : '#E74C3C';
+    h += '<div style="margin-bottom:16px; border:1px solid #E2E8F0; border-radius:8px; padding:12px;">';
+    h += `<div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <strong style="font-size:0.88rem;">${sc.table_name}</strong>
+      <span style="color:${stColor}; font-weight:700; font-size:0.8rem;">${sc.status === 'pass' ? '&#10003; MATCH' : '&#10007; DIFFERENCES'}</span>
+    </div>`;
+
+    if (sc.missing_in_target && sc.missing_in_target.length) {
+      h += `<div style="margin-bottom:6px; font-size:0.8rem;"><span style="color:#E74C3C; font-weight:600;">Missing in Target:</span> ${sc.missing_in_target.join(', ')}</div>`;
+    }
+    if (sc.extra_in_target && sc.extra_in_target.length) {
+      h += `<div style="margin-bottom:6px; font-size:0.8rem;"><span style="color:#F39C12; font-weight:600;">Extra in Target (audit cols):</span> ${sc.extra_in_target.join(', ')}</div>`;
+    }
+
+    if (sc.columns && sc.columns.length) {
+      h += '<table style="width:100%; border-collapse:collapse; font-size:0.8rem;">';
+      h += '<tr><th style="text-align:left; padding:5px 8px; border-bottom:1px solid #E2E8F0;">Column</th>';
+      h += '<th style="text-align:left; padding:5px 8px; border-bottom:1px solid #E2E8F0;">Source Type</th>';
+      h += '<th style="text-align:left; padding:5px 8px; border-bottom:1px solid #E2E8F0;">Target Type</th>';
+      h += '<th style="text-align:center; padding:5px 8px; border-bottom:1px solid #E2E8F0;">Type Match</th></tr>';
+      sc.columns.forEach(col => {
+        const ok = col.type_match !== false;
+        h += `<tr style="border-bottom:1px solid #EDF2F7; ${ok ? '' : 'background:#FFF5F5;'}">
+          <td style="padding:5px 8px; font-weight:500;">${col.column_name}</td>
+          <td style="padding:5px 8px; font-family:monospace; font-size:0.75rem;">${col.source_type}</td>
+          <td style="padding:5px 8px; font-family:monospace; font-size:0.75rem;">${col.target_type}</td>
+          <td style="padding:5px 8px; text-align:center;">
+            <span style="color:${ok ? '#2ECC71' : '#E74C3C'}; font-weight:600;">${ok ? '&#10003;' : '&#10007;'}</span>
+          </td>
+        </tr>`;
+      });
+      h += '</table>';
+    }
+    h += '</div>';
+  });
+  document.getElementById('schemaTable').innerHTML = h;
+  document.getElementById('schemaCard').style.display = '';
+}
+</script>
+{% endif %}
+{% endblock %}

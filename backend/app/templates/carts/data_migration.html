@@ -1,0 +1,1329 @@
+{% extends "layout.html" %}
+
+{% block content %}
+{# Any Fabric destination uses the Fabric (LH_Control) pipeline below. #}
+{% set FAB = path_ctx and path_ctx.destination_type == 'fabric' %}
+{% set SRC_TYPE = path_ctx.source_type if path_ctx else '' %}
+{% if FAB %}
+<!-- ═══════ Any source → Fabric data migration ═══════ -->
+<div class="cart-header">
+  <h1><span class="step-num">{{ step }}</span> Data Migration</h1>
+  <p>Migrate the tables enabled in <a href="/job-configuration" style="color:#D30E8C; font-weight:600;">Job Configuration</a> into the Microsoft Fabric Lakehouse — Bronze + Silver.</p>
+</div>
+
+<div class="card" id="liveJobCard">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px; flex-wrap:wrap; gap:8px;">
+    <h3 style="margin-bottom:0;">
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#E67E22;">bolt</span>
+      Live Job Status
+    </h3>
+    <div style="display:flex; gap:14px; align-items:center;">
+      <a id="workspaceLink" href="#" target="_blank" rel="noopener" style="display:none; align-items:center; gap:4px; font-size:0.78rem; font-weight:600; color:#D30E8C; text-decoration:none;">
+        <span class="material-icons-outlined" style="font-size:14px;">open_in_new</span> Open Fabric Workspace
+      </a>
+      <button class="btn btn-outline" onclick="loadLiveJobStatus()" style="padding:4px 12px; font-size:0.78rem;">
+        <span class="material-icons-outlined" style="font-size:14px">refresh</span> Refresh
+      </button>
+    </div>
+  </div>
+  <div id="liveJobBanner"></div>
+  <div id="liveJobContainer"><p style="color:#D30E8C; font-size:0.85rem;"><span class="spinner"></span> Checking for active jobs&hellip;</p></div>
+</div>
+
+<div class="card">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">work</span>
+    Tables from Job Configuration
+  </h3>
+  <p style="color:#718096; font-size:0.84rem; margin-bottom:10px;">
+    These are the tables saved as enabled jobs on the <a href="/job-configuration" style="color:#D30E8C; font-weight:600;">Job Configuration</a> page.
+    Uncheck any you don't want included in this run — to change a table's load type, incremental column, or primary key, edit it there.
+  </p>
+  <div style="display:flex; gap:10px; align-items:center; margin-bottom:10px;">
+    <button class="btn btn-outline" onclick="loadJobConfigTables()">
+      <span class="material-icons-outlined" style="font-size:16px">refresh</span> Refresh from Job Configuration
+    </button>
+    <span id="jcStatusDm"></span>
+  </div>
+  <div id="dmStatus"></div>
+  <div style="overflow-x:auto; max-height:360px; overflow-y:auto; margin-top:10px;">
+    <table class="dm-table" id="jcTablesTable" style="display:none;">
+      <thead><tr>
+        <th style="width:36px;"><input type="checkbox" id="jcSelectAllDm" onclick="jcToggleAllDm()"></th>
+        <th>Schema</th><th>Table</th><th>Load Type</th><th>Incremental Column</th><th>Primary Key</th>
+      </tr></thead>
+      <tbody id="jcTablesBody"></tbody>
+    </table>
+    <p id="noJobConfigTables" style="color:#94A3B8; font-size:0.85rem; display:none;">
+      No enabled jobs found. Configure and enable tables on the <a href="/job-configuration" style="color:#D30E8C;">Job Configuration</a> page first.
+    </p>
+  </div>
+  <div id="jcPagerDm" style="margin-top:8px; display:flex; align-items:center;"></div>
+</div>
+
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+    <h3 style="margin:0;">
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#B7791F;">layers</span>
+      Bronze Ingestion <span id="targetInfo" style="font-size:0.78rem; color:#718096; font-weight:400;"></span>
+    </h3>
+    <span id="wmInfo" style="font-size:0.75rem; color:#718096;"></span>
+  </div>
+  <p style="color:#718096; font-size:0.84rem; margin:6px 0 12px;">
+    Runs the medallion pipeline in one job: raw files land at
+    <code>Files/bronze/&lt;source&gt;/&lt;table&gt;/&lt;run_id&gt;/</code>, a <strong>Bronze</strong> Delta table is written, and <strong>Silver</strong> is rebuilt (deduped, hashed) — all under one date-stamped run id.
+  </p>
+  <div style="display:flex; gap:16px; align-items:flex-end; flex-wrap:wrap;">
+    <div class="switch-row" style="margin-bottom:6px;">
+      <label class="switch"><input type="checkbox" id="buildSilver" checked><span class="slider"></span></label>
+      <span style="font-size:0.85rem;">Build Silver</span>
+    </div>
+    <button class="btn btn-success write-action" onclick="runJob()" title="Run Bronze + Silver (if enabled) for the checked tables in one tracked run">
+      <span class="material-icons-outlined" style="font-size:16px">rocket_launch</span> Run Medallion Job
+    </button>
+    {% if SRC_TYPE in ('snowflake', 'azure_sql', 'sql_server', 'azure_synapse') %}
+    {# The Spark notebook reads Snowflake (connector library) or SQL sources (built-in JDBC). #}
+    <button class="btn btn-primary write-action" onclick="runSparkJob()"
+      title="{% if SRC_TYPE == 'snowflake' %}Run the medallion pipeline on Fabric Spark compute — much faster for large tables. Needs the Snowflake Spark connector library in the workspace's Spark environment.{% else %}Run the medallion pipeline on Fabric Spark compute — much faster for large tables. Reads the source over the built-in SQL Server JDBC driver; the source firewall must allow Azure services.{% endif %}">
+      <span class="material-icons-outlined" style="font-size:16px">bolt</span> Run via Fabric Spark
+    </button>
+    {% endif %}
+    <button class="btn btn-outline" onclick="ingestBronze()" title="Bronze Delta only">
+      <span class="material-icons-outlined" style="font-size:16px">layers</span> Bronze only
+    </button>
+    <button class="btn btn-outline" onclick="buildPlan()" title="Preview mapped schema">
+      <span class="material-icons-outlined" style="font-size:16px">fact_check</span> Build Plan
+    </button>
+  </div>
+  <div id="runStatus" style="margin-top:12px;"></div>
+
+  <!-- Bronze-only / Build Plan preview results. Medallion job (Run Medallion
+       Job / Run via Fabric Spark) progress + per-table Bronze+Silver detail
+       is tracked live in the "Live Job Status" card above instead of being
+       duplicated here — see loadLiveJobStatus()/renderLiveJobStatus(). -->
+  <div style="overflow:auto; margin-top:10px;">
+    <table class="dm-table" id="resultsTable" style="display:none;">
+      <thead><tr><th>Source</th><th>Target</th><th>Rows</th><th>Status</th><th>Message</th><th>Fabric</th></tr></thead>
+      <tbody id="resultsBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<style>
+  .dm-table { width:100%; border-collapse:collapse; font-size:0.83rem; }
+  .dm-table th { text-align:left; padding:8px 12px; color:#64748B; border-bottom:2px solid #E2E8F0; font-weight:600; }
+  .dm-table td { padding:7px 12px; border-bottom:1px solid #EDF2F7; }
+  .badge { padding:2px 10px; border-radius:20px; font-size:0.72rem; font-weight:700; }
+  .badge.success { background:#EAFAF1; color:#196F3D; }
+  .badge.failed { background:#FDEDEC; color:#922B21; }
+  .badge.pending { background:#FEF9E7; color:#9A7D0A; }
+  .st-badge { padding:2px 8px; border-radius:10px; font-size:0.7rem; font-weight:600; text-transform:uppercase; }
+  .st-running { background:#F7CDE5; color:#8A1F78; }
+  .st-completed { background:#C6F6D5; color:#22543D; }
+  .st-failed { background:#FED7D7; color:#9B2C2C; }
+</style>
+
+<script>
+const CID = 'default';
+let _defaultDb = '';
+let _jcTablesDm = [];
+let _workspaceUrl = '';
+
+async function loadDefaultDb() {
+  try {
+    const r = await fetch('/api/settings/' + CID + '/sources');
+    const sources = await r.json();
+    // The active path's source first (Azure SQL, SQL Server, Synapse or Snowflake).
+    const ACTIVE = {{ SRC_TYPE | tojson }};
+    const list = (sources || []).map(s => s.connection || s);
+    const src = list.find(s => s.source_type === ACTIVE)
+             || list.find(s => ['snowflake','azure_synapse','azure_sql','sql_server'].includes(s.source_type));
+    if (src) _defaultDb = src.database || '';
+  } catch (e) {}
+}
+
+/* ── Tables from Job Configuration (primary source of truth) ──
+   Paginated (many enabled jobs can exist) — selection state is tracked in
+   _jcDmUncheckedSet (indices into _jcTablesDm) rather than read off the
+   DOM, so unchecked rows stay unchecked when paging away and back. */
+let _jcDmUncheckedSet = new Set();
+let _jcDmPage = 1;
+const _jcDmPageSize = 10;
+
+function jcRowChecked(i) { return !_jcDmUncheckedSet.has(i); }
+
+async function loadJobConfigTables() {
+  const el = document.getElementById('jcStatusDm');
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Loading…</span>';
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/table-jobs');
+    if (!r.ok) {
+      let msg = 'Server error (' + r.status + ')';
+      try { const err = await r.json(); msg = err.detail || msg; } catch (e) {}
+      throw new Error(msg);
+    }
+    const d = await r.json();
+    _jcTablesDm = (d.table_jobs || []).filter(j => j.enabled !== false);
+    _jcDmUncheckedSet.clear();
+    _jcDmPage = 1;
+    jcRenderTableDm();
+    el.innerHTML = _jcTablesDm.length
+      ? '<span style="color:#2ECC71">&#10003; ' + _jcTablesDm.length + ' enabled job(s).</span>'
+      : '';
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + ' — click Refresh to try again.</span>';
+  }
+  if (!_liveTrackingActive) renderIdleLiveStatus();
+}
+
+function jcRenderTableDm() {
+  const body = document.getElementById('jcTablesBody');
+  const tbl = document.getElementById('jcTablesTable');
+  const none = document.getElementById('noJobConfigTables');
+  if (!_jcTablesDm.length) {
+    tbl.style.display = 'none'; none.style.display = '';
+    jcRenderPagerDm(1, 0);
+    return;
+  }
+  const totalPages = Math.max(1, Math.ceil(_jcTablesDm.length / _jcDmPageSize));
+  _jcDmPage = Math.min(Math.max(1, _jcDmPage), totalPages);
+  const start = (_jcDmPage - 1) * _jcDmPageSize;
+  const pageItems = _jcTablesDm.slice(start, start + _jcDmPageSize);
+  body.innerHTML = pageItems.map((j, pi) => {
+    const i = start + pi;
+    return `
+      <tr>
+        <td><input type="checkbox" class="jctchk" data-i="${i}" ${jcRowChecked(i) ? 'checked' : ''} onchange="jcOnRowCheckChangedDm(${i}, this.checked)"></td>
+        <td>${j.source_schema}</td><td>${j.source_table}</td>
+        <td>${j.load_type === 'incremental' ? 'Incremental' : 'Full'}</td>
+        <td>${j.incremental_column || '—'}</td>
+        <td>${j.primary_key || '—'}</td>
+      </tr>`;
+  }).join('');
+  tbl.style.display = ''; none.style.display = 'none';
+  const selAll = document.getElementById('jcSelectAllDm');
+  if (selAll) selAll.checked = _jcTablesDm.every((_, i) => jcRowChecked(i));
+  jcRenderPagerDm(totalPages, _jcTablesDm.length);
+}
+
+function jcRenderPagerDm(totalPages, totalCount) {
+  const el = document.getElementById('jcPagerDm');
+  if (!el) return;
+  if (totalPages <= 1) {
+    el.innerHTML = totalCount ? `<span style="font-size:0.75rem; color:#94A3B8;">${totalCount} row(s)</span>` : '';
+    return;
+  }
+  el.innerHTML = `
+    <button class="btn btn-outline" style="padding:3px 10px; font-size:0.74rem;" ${_jcDmPage <= 1 ? 'disabled' : ''} onclick="jcGoToPageDm(${_jcDmPage - 1})">&lsaquo; Prev</button>
+    <span style="font-size:0.76rem; color:#64748B; margin:0 10px;">Page ${_jcDmPage} of ${totalPages} &middot; ${totalCount} row(s)</span>
+    <button class="btn btn-outline" style="padding:3px 10px; font-size:0.74rem;" ${_jcDmPage >= totalPages ? 'disabled' : ''} onclick="jcGoToPageDm(${_jcDmPage + 1})">Next &rsaquo;</button>`;
+}
+
+function jcGoToPageDm(p) { _jcDmPage = p; jcRenderTableDm(); }
+
+function jcOnRowCheckChangedDm(i, checked) {
+  if (checked) _jcDmUncheckedSet.delete(i); else _jcDmUncheckedSet.add(i);
+  const selAll = document.getElementById('jcSelectAllDm');
+  if (selAll) selAll.checked = _jcTablesDm.every((_, idx) => jcRowChecked(idx));
+  onJcCheckChanged();
+}
+
+function jcToggleAllDm() {
+  const on = document.getElementById('jcSelectAllDm').checked;
+  _jcTablesDm.forEach((_, i) => { if (on) _jcDmUncheckedSet.delete(i); else _jcDmUncheckedSet.add(i); });
+  jcRenderTableDm();
+  onJcCheckChanged();
+}
+function onJcCheckChanged() {
+  if (!_liveTrackingActive) renderIdleLiveStatus();
+}
+function selectedTables() {
+  // Each table carries its own load_type/incremental_column/primary_key,
+  // exactly as configured in Job Configuration — no global override here.
+  return _jcTablesDm
+    .filter((j, i) => jcRowChecked(i))
+    .map(j => ({
+      database: _defaultDb, schema: j.source_schema, table: j.source_table,
+      load_type: j.load_type === 'incremental' ? 'incremental' : 'full',
+      incremental_column: j.incremental_column || '',
+      primary_key: j.primary_key || ''
+    }));
+}
+async function loadTarget() {
+  try {
+    const r = await fetch('/api/fabric/' + CID);
+    if (r.ok) {
+      const env = await r.json();
+      const c = env.connection || {};
+      document.getElementById('targetInfo').textContent =
+        '→ ' + (c.workspace||'?') + ' / ' + (c.lakehouse||c.warehouse||'?') + ' / ' + (c.target_schema||'dbo');
+      const guidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      const wsId = c.workspace_id || (guidRe.test(c.workspace||'') ? c.workspace : '');
+      if (wsId) {
+        _workspaceUrl = `https://app.fabric.microsoft.com/groups/${wsId}`;
+        const link = document.getElementById('workspaceLink');
+        if (link) { link.href = _workspaceUrl; link.style.display = 'inline-flex'; }
+      }
+    }
+  } catch (e) {}
+  // Prefer bronze layer target label when configured
+  try {
+    const lr = await fetch('/api/fabric/' + CID + '/layers');
+    if (lr.ok) {
+      const d = await lr.json();
+      const b = (d.layer_targets||{}).bronze;
+      if (b && b.item_name) document.getElementById('targetInfo').textContent = '→ Bronze Lakehouse: ' + b.item_name;
+    }
+  } catch (e) {}
+}
+async function loadWatermarks() {
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/watermarks');
+    if (!r.ok) return;
+    const d = await r.json();
+    const n = Object.keys(d.watermarks||{}).length;
+    document.getElementById('wmInfo').textContent = n ? (n + ' watermark(s) tracked') : '';
+  } catch (e) {}
+}
+async function ingestBronze() {
+  const tables = selectedTables();
+  const el = document.getElementById('runStatus');
+  if (!tables.length) { el.innerHTML = '<span style="color:#E74C3C">No enabled tables — enable jobs in Job Configuration first.</span>'; return; }
+  const payload = { tables };
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Ingesting ' + tables.length + ' table(s) into Bronze…</span>';
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/bronze/ingest', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
+    });
+    const d = await r.json();
+    document.getElementById('resultsBody').innerHTML = (d.results||[]).map(t => {
+      const link = t.fabric_url ? `<a href="${t.fabric_url}" target="_blank" style="color:#D30E8C;font-weight:600;">Open&#8599;</a>` : '—';
+      return `<tr><td>${t.source}</td><td>bronze/${t.target_table}</td><td>${(t.rows||0).toLocaleString()}</td>
+        <td><span class="badge ${t.status}">${t.status}</span></td><td>${t.message||''}</td><td>${link}</td></tr>`;
+    }).join('') || '<tr><td colspan="6" style="color:#94A3B8;">No results.</td></tr>';
+    document.getElementById('resultsTable').style.display = '';
+    el.innerHTML = d.success
+      ? '<span style="color:#2ECC71">&#10003; ' + d.message + '</span>'
+      : '<span style="color:#E67E22;">' + (d.message||'Completed with issues') + '</span>';
+    loadWatermarks();
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+function badge(status) { return `<span class="badge ${status}">${status}</span>`; }
+
+/* ── Active-run state (persisted across navigation via LH_Control) ── */
+let _activeRunId = null;
+let _pollTimer   = null;
+let _liveTrackingActive = false;
+// True for the brief window between clicking Run/Run via Fabric Spark and
+// the trigger POST resolving with the new run_id. During this window
+// /job/active (queried without a run_id) can still only see the PREVIOUS
+// run's (already-finished) state — without this guard, the ambient poller
+// or a pollActiveRun tick landing in this window would misread that as
+// "nothing is active" (or re-show the old run's finished banner) and
+// clobber the "Starting..." placeholder right before the new run appears.
+let _triggeringRun = false;
+// Bumped every time a new run is triggered (runJob/runSparkJob). Any
+// in-flight /job/active fetch that was started BEFORE the bump (e.g. a
+// slow ambient loadLiveJobStatus() call that began seconds earlier and is
+// still awaiting a live Fabric/LH_Control reconciliation round-trip) can
+// detect after its await that a newer run has since started and bail out
+// instead of rendering its now-stale result over the newer state.
+let _stateGen = 0;
+const POLL_INTERVAL = 5000; // ms
+
+/* ── Live Job Status card (banner + layer chips + per-table detail) ──
+   Only ever reflects a job that is CURRENTLY running (or the moment it was
+   just watched to completion via pollActiveRun). It must never resurrect a
+   stale "last run" banner from a previous session — when nothing is active,
+   always fall back to the idle placeholder.
+
+   Called both on-demand (manual Refresh button, initial idle check) AND on
+   an ambient timer (see the setInterval near the bottom of this file) that
+   runs for the life of the page as a safety net — so even if the
+   run-specific tracking below (_activeRunId/_pollTimer, driven by
+   runJob/runSparkJob/pollActiveRun) is ever interrupted by something
+   outside our control (e.g. a trigger request aborted by a stray page
+   navigation), the card still self-heals to match LH_Control's true state
+   on the very next ambient tick instead of getting stuck. */
+async function loadLiveJobStatus() {
+  if (_triggeringRun) return; // a trigger POST is in-flight — keep the "starting" placeholder as-is
+  const gen = _stateGen; // snapshot — if a new run gets triggered while we await below, gen goes stale
+  try {
+    if (_activeRunId) {
+      // We know exactly which run to reflect — show it whether it's still
+      // running or has just finished (renderLiveJobStatus branches on
+      // d.active internally to pick the right banner either way).
+      const r = await fetch('/api/fabric/' + CID + '/job/active?run_id=' + encodeURIComponent(_activeRunId));
+      if (gen !== _stateGen) return; // a newer run started while this request was in flight — stale, ignore
+      if (!r.ok) return;
+      const d = await r.json();
+      if (gen !== _stateGen) return;
+      if (d.pending) return; // not yet visible in LH_Control — keep the "starting" placeholder as-is
+      if (!d.run) return;
+      _liveTrackingActive = !!d.active;
+      renderLiveJobStatus(d);
+      return;
+    }
+    // Nothing tracked yet in this session — check if anything is globally
+    // active right now (e.g. triggered from another tab/user). Never show
+    // a random historical "last run" banner here; only ever a genuinely
+    // active one.
+    const r = await fetch('/api/fabric/' + CID + '/job/active');
+    if (gen !== _stateGen) return; // a run was triggered locally while this (slow) global check was in flight
+    if (!r.ok) { renderIdleLiveStatus(); return; }
+    const d = await r.json();
+    if (gen !== _stateGen) return;
+    if (d.active && d.run) {
+      _liveTrackingActive = true;
+      _activeRunId = d.run.run_id;
+      renderLiveJobStatus(d);
+      startPollActiveRun();
+    } else {
+      _liveTrackingActive = false;
+      renderIdleLiveStatus();
+    }
+  } catch (e) {
+    if (gen !== _stateGen) return;
+    renderIdleLiveStatus();
+  }
+}
+
+/* Idle placeholder — shown until the user clicks "Run Medallion Job",
+   reflecting the tables currently enabled in Job Configuration. Prevents
+   the card from showing a stale success/failure banner from a previous
+   session on page load. */
+function renderIdleLiveStatus() {
+  const container = document.getElementById('liveJobContainer');
+  const banner = document.getElementById('liveJobBanner');
+  if (!container || !banner) return;
+  banner.innerHTML = '';
+  const tables = _jcTablesDm.filter((j, i) => jcRowChecked(i));
+  if (!tables.length) {
+    container.innerHTML = '';
+    return;
+  }
+  container.innerHTML = `<div style="display:flex; flex-wrap:wrap; gap:6px;">
+      ${tables.map(j => `<span style="font-size:0.72rem; background:#EDF2F7; padding:3px 10px; border-radius:10px; color:#4A5568;">${j.source_schema}.${j.source_table}</span>`).join('')}
+    </div>`;
+}
+
+function renderLiveJobStarting(tables, engineLabel) {
+  const container = document.getElementById('liveJobContainer');
+  const banner = document.getElementById('liveJobBanner');
+  if (!container || !banner) return;
+  const label = engineLabel || 'medallion job';
+  banner.innerHTML = `<div style="display:flex; align-items:center; gap:10px; margin-bottom:12px; flex-wrap:wrap;">
+      <span class="spinner"></span>
+      <span style="color:#D30E8C; font-weight:600;">Starting ${label} for ${tables.length} table(s)&hellip;</span>
+    </div>`;
+  container.innerHTML = '<p style="color:#94A3B8; font-size:0.82rem;">Waiting for first table to start&hellip;</p>';
+  _liveJobPage = 1; // fresh run — start pagination over from page 1
+  // Hide the Bronze-only/Build Plan preview table so it doesn't linger on
+  // screen looking like it belongs to the medallion run that was just
+  // started — the run's own live progress renders in the Live Job Status
+  // card above (renderLiveJobStatus), not here.
+  const resultsTable = document.getElementById('resultsTable');
+  if (resultsTable) resultsTable.style.display = 'none';
+}
+
+let _liveJobPage = 1;
+const _liveJobPageSize = 10;
+let _lastLiveJobData = null; // last renderLiveJobStatus() payload — replayed on Prev/Next clicks
+
+/* Merge each table's separate Bronze and Silver job_run_table rows (they
+   share the same run_id + source_fqn but differ by `layer`) into one row
+   per source table, so Bronze/Silver can be shown as their own status+row
+   columns instead of a generic "Layer" column with one row per layer. */
+function mergeBronzeSilver(tables) {
+  const map = new Map();
+  tables.forEach(t => {
+    const key = t.source_fqn || t.target_table || '';
+    if (!map.has(key)) map.set(key, { source_fqn: t.source_fqn, target_table: t.target_table, bronze: null, silver: null });
+    const entry = map.get(key);
+    if (!entry.target_table && t.target_table) entry.target_table = t.target_table;
+    const layer = (t.layer || 'bronze').toLowerCase();
+    if (layer === 'silver') entry.silver = t; else entry.bronze = t;
+  });
+  return Array.from(map.values());
+}
+
+function liveJobStatusCell(entry) {
+  if (!entry) return '<span style="color:#CBD5E0; font-size:0.76rem;">—</span>';
+  const st = (entry.status || 'RUNNING').toUpperCase();
+  const cls = st === 'SUCCESS' ? 'st-completed' : st === 'FAILED' ? 'st-failed' : 'st-running';
+  return `<span class="st-badge ${cls}">${st}</span>`;
+}
+function liveJobRowsCell(entry) {
+  return entry ? (entry.rows_written || 0).toLocaleString() : '—';
+}
+function liveJobPagerHtml(totalPages, totalCount) {
+  if (totalPages <= 1) return totalCount ? `<div style="margin-top:8px;"><span style="font-size:0.75rem; color:#94A3B8;">${totalCount} row(s)</span></div>` : '';
+  return `<div style="margin-top:8px; display:flex; align-items:center;">
+    <button class="btn btn-outline" style="padding:3px 10px; font-size:0.74rem;" ${_liveJobPage <= 1 ? 'disabled' : ''} onclick="liveJobGoToPage(${_liveJobPage - 1})">&lsaquo; Prev</button>
+    <span style="font-size:0.76rem; color:#64748B; margin:0 10px;">Page ${_liveJobPage} of ${totalPages} &middot; ${totalCount} row(s)</span>
+    <button class="btn btn-outline" style="padding:3px 10px; font-size:0.74rem;" ${_liveJobPage >= totalPages ? 'disabled' : ''} onclick="liveJobGoToPage(${_liveJobPage + 1})">Next &rsaquo;</button>
+  </div>`;
+}
+function liveJobGoToPage(p) {
+  _liveJobPage = p;
+  if (_lastLiveJobData) renderLiveJobStatus(_lastLiveJobData);
+}
+
+/* Human-readable run duration, e.g. "42 sec", "2 min 30 sec", "1 hr 5 min".
+   Prefers computing the real elapsed time from started_at/completed_at —
+   duration_sec on the run record is frequently left at 0.0 by the Fabric
+   Spark notebook engine (it doesn't compute it), so trusting that field
+   alone would keep showing "0.0s" for runs that actually took minutes. */
+function formatRunDuration(run) {
+  let secs = null;
+  if (run && run.started_at && run.completed_at) {
+    const start = Date.parse(run.started_at);
+    const end = Date.parse(run.completed_at);
+    if (!isNaN(start) && !isNaN(end) && end >= start) secs = (end - start) / 1000;
+  }
+  if (secs === null) secs = (run && run.duration_sec) || 0;
+  secs = Math.round(secs);
+  if (secs < 60) return secs + ' sec';
+  const mins = Math.floor(secs / 60);
+  const remSecs = secs % 60;
+  if (mins < 60) return remSecs ? `${mins} min ${remSecs} sec` : `${mins} min`;
+  const hrs = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  return remMins ? `${hrs} hr ${remMins} min` : `${hrs} hr`;
+}
+
+function renderLiveJobStatus(d) {
+  _lastLiveJobData = d;
+  const container = document.getElementById('liveJobContainer');
+  const banner = document.getElementById('liveJobBanner');
+  if (!container || !banner) return;
+  const run = d && d.run;
+  const tables = (d && d.tables) || [];
+
+  if (!run) {
+    container.innerHTML = '<p style="color:#718096; font-size:0.85rem;">No jobs have run yet.</p>';
+    banner.innerHTML = '';
+    return;
+  }
+
+  const layers = {};
+  tables.forEach(t => {
+    const layer = (t.layer || 'bronze').toLowerCase();
+    if (!layers[layer]) layers[layer] = { total: 0, success: 0, failed: 0, running: 0 };
+    layers[layer].total++;
+    const st = (t.status || '').toUpperCase();
+    if (st === 'SUCCESS') layers[layer].success++;
+    else if (st === 'FAILED') layers[layer].failed++;
+    else layers[layer].running++;
+  });
+  // The engine writes job_run_table rows one at a time as each table
+  // starts, so early in a run only a handful of rows may exist yet even
+  // though the whole batch's size (run.total_tables) is already known —
+  // without this override the chip would misleadingly show e.g. "0/1"
+  // instead of "0/3" for a 3-table run whose 2nd/3rd tables haven't
+  // started yet. Bronze always attempts every selected table; Silver only
+  // attempts every table when build_silver was requested for this run.
+  if (layers.bronze) layers.bronze.total = run.total_tables || layers.bronze.total;
+  if (layers.silver && run.build_silver) layers.silver.total = run.total_tables || layers.silver.total;
+  const layerColors = { bronze: '#CD7F32', silver: '#94A3B8', gold: '#F0C420' };
+  const layerChips = Object.keys(layers).sort().map(name => {
+    const l = layers[name];
+    const color = layerColors[name] || '#D30E8C';
+    return `<span style="display:inline-flex; align-items:center; gap:6px; padding:4px 10px; border-radius:14px;
+                  background:${color}22; border:1px solid ${color}66; font-size:0.78rem; font-weight:600; color:${color}; margin-right:8px;">
+              <span style="width:8px; height:8px; border-radius:50%; background:${color};"></span>
+              ${name.charAt(0).toUpperCase() + name.slice(1)}: ${l.success}/${l.total}${l.failed > 0 ? ` &middot; ${l.failed} failed` : ''}${l.running > 0 ? ` &middot; ${l.running} running` : ''}
+            </span>`;
+  }).join('');
+
+  const wsLink = _workspaceUrl ? ` &nbsp;<a href="${_workspaceUrl}" target="_blank" rel="noopener" style="color:#D30E8C;font-weight:600;">Open Fabric Workspace &#8599;</a>` : '';
+
+  const engineBadge = run.engine === 'fabric_spark'
+    ? `<span style="display:inline-flex; align-items:center; gap:4px; font-size:0.7rem; font-weight:700; color:#8E44AD; background:#8E44AD1A; border:1px solid #8E44AD55; padding:2px 8px; border-radius:10px;">
+         <span class="material-icons-outlined" style="font-size:12px;">bolt</span> Fabric Spark</span>`
+    : `<span style="display:inline-flex; align-items:center; gap:4px; font-size:0.7rem; font-weight:700; color:#718096; background:#7180961A; border:1px solid #71809655; padding:2px 8px; border-radius:10px;">Pandas engine</span>`;
+
+  if (d.active) {
+    banner.innerHTML = `<div style="display:flex; align-items:center; gap:10px; margin-bottom:12px; flex-wrap:wrap;">
+      <span class="spinner"></span>
+      <span style="color:#D30E8C; font-weight:600;">Job in progress</span>
+      <code style="font-size:0.78rem; background:#EDF2F7; padding:2px 8px; border-radius:4px;">${run.run_id}</code>
+      <span style="font-size:0.78rem; color:#718096;">started ${(run.started_at||'').replace('T',' ').substring(0,19)}</span>
+      ${engineBadge}
+    </div>`;
+  } else {
+    const st = (run.status || '').toUpperCase();
+    const ok = st === 'SUCCESS';
+    const partial = st === 'PARTIAL_FAILED';
+    if (ok) {
+      banner.innerHTML = `<div style="display:flex; align-items:center; gap:10px; margin-bottom:12px; flex-wrap:wrap;
+                  padding:10px 14px; background:#EAFAF1; border:1px solid #A9DFBF; border-radius:8px;">
+        <span style="font-size:1.1rem;">&#9989;</span>
+        <span style="color:#196F3D; font-weight:700;">Job completed successfully!</span>
+        <code style="font-size:0.78rem; background:#ffffffaa; padding:2px 8px; border-radius:4px;">${run.run_id}</code>
+        <span style="color:#4A5568; font-size:0.8rem;">${run.total_tables||0} tables &middot; ${formatRunDuration(run)}</span>
+        ${engineBadge}
+        ${wsLink}
+        <a href="/validation?run_id=${run.run_id}" style="font-size:0.8rem;color:#D30E8C;font-weight:600;">&rarr; Validate this run</a>
+      </div>`;
+    } else {
+      const color = partial ? '#E67E22' : '#E74C3C';
+      const bg = partial ? '#FEF9E7' : '#FDEDEC';
+      const border = partial ? '#F9E79F' : '#F5B7B1';
+      const icon = partial ? '&#9888;' : '&#10007;';
+      banner.innerHTML = `<div style="display:flex; align-items:center; gap:10px; margin-bottom:12px; flex-wrap:wrap;
+                  padding:10px 14px; background:${bg}; border:1px solid ${border}; border-radius:8px;">
+        <span style="font-size:1.1rem;">${icon}</span>
+        <span style="color:${color}; font-weight:700;">Job ${st || 'FAILED'}</span>
+        <code style="font-size:0.78rem; background:#ffffffaa; padding:2px 8px; border-radius:4px;">${run.run_id}</code>
+        <span style="color:#4A5568; font-size:0.8rem;">${run.total_tables||0} tables &middot; ${formatRunDuration(run)}</span>
+        ${engineBadge}
+        ${wsLink}
+      </div>`;
+    }
+  }
+
+  let tableRows;
+  const merged = mergeBronzeSilver(tables);
+  if (merged.length) {
+    const totalPages = Math.max(1, Math.ceil(merged.length / _liveJobPageSize));
+    _liveJobPage = Math.min(Math.max(1, _liveJobPage), totalPages);
+    const start = (_liveJobPage - 1) * _liveJobPageSize;
+    const pageItems = merged.slice(start, start + _liveJobPageSize);
+
+    tableRows = '<div style="overflow-x:auto; max-height:360px; overflow-y:auto;"><table class="dm-table"><thead><tr>'
+      + '<th>Source Table</th><th>Target</th>'
+      + '<th>Bronze</th><th style="text-align:right;">Bronze Rows</th>'
+      + '<th>Silver</th><th style="text-align:right;">Silver Rows</th>'
+      + '</tr></thead><tbody>';
+    pageItems.forEach(m => {
+      tableRows += `<tr>
+        <td style="font-weight:500; font-size:0.78rem;">${m.source_fqn || ''}</td>
+        <td style="font-size:0.78rem;">${m.target_table || ''}</td>
+        <td>${liveJobStatusCell(m.bronze)}</td>
+        <td style="text-align:right; font-weight:600;">${liveJobRowsCell(m.bronze)}</td>
+        <td>${liveJobStatusCell(m.silver)}</td>
+        <td style="text-align:right; font-weight:600;">${liveJobRowsCell(m.silver)}</td>
+      </tr>`;
+    });
+    tableRows += '</tbody></table></div>';
+    tableRows += liveJobPagerHtml(totalPages, merged.length);
+  } else {
+    tableRows = '<p style="color:#94A3B8; font-size:0.82rem;">Waiting for first table to start&hellip;</p>';
+  }
+
+  container.innerHTML = (layerChips ? `<div style="margin-bottom:10px;">${layerChips}</div>` : '') + tableRows;
+}
+
+async function restoreActiveRun() {
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/job/active');
+    if (!r.ok) { renderIdleLiveStatus(); return; }
+    const d = await r.json();
+    if (!d.run) { renderIdleLiveStatus(); return; }
+    const run = d.run;
+    const el = document.getElementById('runStatus');
+    if (d.active) {
+      // Job still running — show live status + start polling, scoped to
+      // this specific run_id so it can never be superseded by some other
+      // run's data mid-poll.
+      _liveTrackingActive = true;
+      _activeRunId = run.run_id;
+      renderLiveJobStatus(d);
+      el.innerHTML = `<span style="color:#D30E8C"><span class="spinner"></span>
+        Medallion job in progress &mdash; Run ID: <strong>${run.run_id}</strong>
+        &nbsp;<span style="font-size:0.78rem; color:#718096;">(${run.total_tables||0} tables, started ${(run.started_at||'').replace('T',' ').substring(0,19)})</span></span>`;
+      startPollActiveRun();
+    } else {
+      // No job currently running — keep the Live Job Status card idle
+      // (based on currently enabled jobs) rather than showing a stale
+      // banner from a previous run. It only goes live once the user
+      // clicks "Run Medallion Job".
+      _liveTrackingActive = false;
+      renderIdleLiveStatus();
+    }
+  } catch (e) {
+    renderIdleLiveStatus();
+  }
+}
+
+function startPollActiveRun() {
+  if (_pollTimer) clearInterval(_pollTimer);
+  _pollTimer = setInterval(pollActiveRun, POLL_INTERVAL);
+}
+
+async function pollActiveRun() {
+  if (_triggeringRun) return; // trigger POST still in-flight — see _triggeringRun's definition above
+  const gen = _stateGen; // snapshot — a newer run triggered mid-flight invalidates this response
+  try {
+    // Scope by the specific run_id we're tracking (once known) so a
+    // stray/older run can never be mistaken for the run the user is
+    // actually watching — see /job/active's run_id param.
+    const url = '/api/fabric/' + CID + '/job/active' + (_activeRunId ? ('?run_id=' + encodeURIComponent(_activeRunId)) : '');
+    const r = await fetch(url);
+    if (gen !== _stateGen) return; // a newer run started while this request was in flight — stale, ignore
+    if (!r.ok) return;
+    const d = await r.json();
+    if (gen !== _stateGen) return;
+    if (d.pending) return; // run triggered but not yet visible in LH_Control — keep polling
+    if (!d.run) return;
+    renderLiveJobStatus(d);
+    if (!d.active) {
+      // Run finished — stop the interval, but deliberately KEEP
+      // _activeRunId set to this run's id (rather than nulling it out) so
+      // the ambient safety-net poller (loadLiveJobStatus, on its own
+      // timer) keeps reflecting this exact run's final result afterward
+      // instead of reverting to the idle placeholder.
+      clearInterval(_pollTimer);
+      _pollTimer = null;
+      _liveTrackingActive = false;
+      renderFinalRunStatus(d.run, d.tables);
+    }
+  } catch (e) {}
+}
+
+function renderFinalRunStatus(run, tables) {
+  const el = document.getElementById('runStatus');
+  const ok = run.status === 'SUCCESS';
+  const partial = run.status === 'PARTIAL_FAILED';
+  const color = ok ? '#2ECC71' : partial ? '#E67E22' : '#E74C3C';
+  const icon  = ok ? '✓' : '✗';
+  el.innerHTML = `<span style="color:${color}">${icon} ${run.status}</span>`
+    + ` &nbsp;<span style="color:#718096;font-size:0.8rem;">Run ID: <strong>${run.run_id}</strong>`
+    + ` &nbsp;${run.total_tables||0} tables &nbsp;${formatRunDuration(run)}</span>`
+    + (run.run_id ? ` &nbsp;<a href="/validation?run_id=${run.run_id}" style="font-size:0.8rem;color:#D30E8C;font-weight:600;">→ Validate this run</a>` : '');
+}
+
+/* Same format as MetadataService.generate_run_id(): RUN_yyyyMMdd_HHmmss_<8-hex> (UTC). */
+function newRunId() {
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  const stamp = d.getUTCFullYear() + p(d.getUTCMonth() + 1) + p(d.getUTCDate()) + '_' +
+                p(d.getUTCHours()) + p(d.getUTCMinutes()) + p(d.getUTCSeconds());
+  const hex = Array.from(crypto.getRandomValues(new Uint8Array(4)), b => b.toString(16).padStart(2, '0')).join('');
+  return 'RUN_' + stamp + '_' + hex;
+}
+
+async function runJob() {
+  const tables = selectedTables();
+  const el = document.getElementById('runStatus');
+  if (!tables.length) { el.innerHTML = '<span style="color:#E74C3C">No enabled tables — enable jobs in Job Configuration first.</span>'; return; }
+  const payload = {
+    tables,
+    build_silver: document.getElementById('buildSilver').checked
+  };
+  const names = tables.map(t => t.schema + '.' + t.table);
+  if (!confirm('Run the medallion job (Bronze' + (payload.build_silver ? ' + Silver' : '') + ') from ' +
+               {{ ((path_ctx.indicator.source_label if path_ctx and path_ctx.indicator else '') or 'the source') | tojson }} +
+               ' into Microsoft Fabric for ' + tables.length + ' table(s)?\n\n' +
+               names.slice(0, 15).join('\n') + (names.length > 15 ? '\n…' : ''))) return;
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Running medallion job (Bronze' +
+    (payload.build_silver ? ' + Silver' : '') + ') for ' + tables.length + ' table(s)…</span>';
+  // /job/run only returns when the whole job is done, so name the run up
+  // front: polling can then follow /job/active?run_id=<this run> from the
+  // first second (it reports "pending" until the run row lands) instead of
+  // waiting for the POST, and still can't latch onto some older run.
+  const runId = newRunId();
+  payload.run_id = runId;
+  // Live Job Status card goes live now, tied to the currently enabled/selected tables
+  _stateGen++; // invalidate any older in-flight /job/active responses
+  _liveTrackingActive = true;
+  _activeRunId = runId;
+  _triggeringRun = false;
+  renderLiveJobStarting(tables, 'medallion job');
+  // Start polling immediately so navigation-back shows progress
+  if (_pollTimer) clearInterval(_pollTimer);
+  _pollTimer = setInterval(pollActiveRun, POLL_INTERVAL);
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/job/run', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
+    });
+    const d = await r.json();
+    clearInterval(_pollTimer); _pollTimer = null;
+    // Keep _activeRunId set to this just-finished run (rather than
+    // nulling it) so the loadLiveJobStatus() call below — and any later
+    // ambient safety-net tick — shows its completed banner instead of
+    // reverting to the idle placeholder.
+    _activeRunId = d.run_id || runId;
+    // Per-table Bronze/Silver progress is rendered by the Live Job Status
+    // card (renderLiveJobStatus, refreshed via loadLiveJobStatus() below)
+    // — not duplicated here. The only thing unique to this response is the
+    // one-time landing-path/Fabric-link detail, surfaced as quick links.
+    const openLinks = (d.results || [])
+      .filter(t => t.bronze && t.bronze.fabric_url)
+      .map(t => `<a href="${t.bronze.fabric_url}" target="_blank" rel="noopener" style="color:#D30E8C;font-weight:600;">${t.source} &#8599;</a>`)
+      .join(' &nbsp;&middot;&nbsp; ');
+    document.getElementById('resultsTable').style.display = 'none';
+    el.innerHTML = (d.success
+      ? '<span style="color:#2ECC71">&#10003; ' + d.message + '</span>'
+      : '<span style="color:#E67E22;">' + (d.message||'Completed with issues') + '</span>')
+      + ' &nbsp;<span style="color:#718096;font-size:0.8rem;">Run ID: <strong>' + (d.run_id||'') + '</strong></span>'
+      + (d.run_id ? ` &nbsp;<a href="/validation?run_id=${d.run_id}" style="font-size:0.8rem; color:#D30E8C; font-weight:600;">→ Validate this run</a>` : '')
+      + (openLinks ? `<div style="margin-top:6px; font-size:0.78rem;">${openLinks}</div>` : '');
+    loadWatermarks();
+    _liveTrackingActive = false;
+    _triggeringRun = false;
+    loadLiveJobStatus();
+  } catch (e) {
+    clearInterval(_pollTimer); _pollTimer = null;
+    _liveTrackingActive = false;
+    _triggeringRun = false;
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+
+/* Run the same medallion pipeline on native Fabric Spark compute instead
+   of the pandas engine. This call only *triggers* the job — the notebook
+   itself writes Bronze/Silver data and its own job_run/job_run_table rows
+   into LH_Control, so the existing Live Job Status card + polling (which
+   reads /job/active) picks up progress with no extra wiring needed. */
+async function runSparkJob() {
+  const tables = selectedTables();
+  const el = document.getElementById('runStatus');
+  if (!tables.length) { el.innerHTML = '<span style="color:#E74C3C">No enabled tables — enable jobs in Job Configuration first.</span>'; return; }
+  const payload = {
+    tables,
+    build_silver: document.getElementById('buildSilver').checked
+  };
+  if (!confirm('Run the medallion job (Bronze' + (payload.build_silver ? ' + Silver' : '') + ') on Fabric Spark for ' +
+               tables.length + ' table(s)?\n\n' + tables.map(t => t.schema + '.' + t.table).slice(0, 15).join('\n') +
+               (tables.length > 15 ? '\n…' : ''))) return;
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Triggering Fabric Spark job for ' +
+    tables.length + ' table(s)&hellip;</span>';
+  _stateGen++; // invalidate any older in-flight /job/active responses
+  _liveTrackingActive = true;
+  _triggeringRun = true;
+  _activeRunId = null; // not yet known — pollActiveRun()/loadLiveJobStatus() are held off by _triggeringRun until the POST resolves
+  renderLiveJobStarting(tables, 'Fabric Spark job');
+  if (_pollTimer) clearInterval(_pollTimer);
+  _pollTimer = setInterval(pollActiveRun, POLL_INTERVAL);
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/job/run-spark', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
+    });
+    const d = await r.json();
+    if (!d.success) {
+      clearInterval(_pollTimer); _pollTimer = null;
+      _liveTrackingActive = false;
+      _activeRunId = null;
+      _triggeringRun = false;
+      el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + (d.message || 'Failed to trigger Fabric Spark job.') + '</span>';
+      loadLiveJobStatus();
+      return;
+    }
+    _activeRunId = d.run_id; // scope all subsequent polling to this exact run
+    _triggeringRun = false;
+    el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Fabric Spark job running &mdash; Run ID: <strong>' +
+      d.run_id + '</strong> <span style="font-size:0.78rem;color:#718096;">(tracking via Live Job Status below)</span></span>';
+    // Polling of /job/active (already running above) picks up progress as
+    // the notebook writes job_run/job_run_table rows in LH_Control.
+  } catch (e) {
+    clearInterval(_pollTimer); _pollTimer = null;
+    _liveTrackingActive = false;
+    _activeRunId = null;
+    _triggeringRun = false;
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+
+
+/* Download the generated Spark notebook so it can be manually imported
+   once via the Fabric UI (New item -> Notebook, or Import) — the
+   workaround for tenants that block service-principal writes to item
+   definitions (HTTP 403 FeatureNotAvailable on notebook create/update).
+   After a one-time manual import, "Run via Fabric Spark" automatically
+   reuses the existing notebook instead of trying to create/update it. */
+async function buildPlan() {
+  const tables = selectedTables();
+  const el = document.getElementById('runStatus');
+  if (!tables.length) { el.innerHTML = '<span style="color:#E74C3C">No enabled tables — enable jobs in Job Configuration first.</span>'; return; }
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Building plan…</span>';
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/migration/plan', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({tables})
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || 'Plan failed');
+    const rows = d.tables.map(t =>
+      `<tr><td>${t.source}</td><td>${t.target_schema}.${t.target_table}</td><td>${t.column_count} cols</td>
+       <td><span class="badge pending">planned</span></td><td>Ready to migrate</td><td>—</td></tr>`).join('');
+    document.getElementById('resultsBody').innerHTML = rows;
+    document.getElementById('resultsTable').style.display = '';
+    el.innerHTML = '<span style="color:#2ECC71">&#10003; Plan built for ' + d.tables.length + ' table(s) → ' +
+      d.target.workspace + '/' + (d.target.lakehouse||'') + '.</span>';
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+document.addEventListener('DOMContentLoaded', async () => {
+  await loadDefaultDb();
+  loadJobConfigTables(); loadTarget(); loadWatermarks();
+  restoreActiveRun();
+});
+// Browsers throttle setInterval in background/inactive tabs (can delay
+// ticks by a minute or more) — so a poll tick can be very late catching a
+// run's completion if the user switched tabs away mid-run. Force an
+// immediate poll the moment the tab becomes visible again, so the Live
+// Job Status card never lags noticeably behind the real run state.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && _liveTrackingActive && _pollTimer) {
+    pollActiveRun();
+  }
+});
+// Ambient safety-net poller — runs for the lifetime of the page,
+// independent of _pollTimer/_activeRunId. The run-specific tracking above
+// (started by runSparkJob/runJob/restoreActiveRun) can be interrupted by
+// things outside our control (a request aborted by page navigation, an
+// unexpected exception, etc.) and silently stop updating the card. This
+// ambient poll guarantees the Live Job Status card is always eventually
+// consistent with LH_Control's true state, self-healing the display even
+// if the primary tracking above ever breaks.
+// 20s (not the primary tracker's 5s cadence) — this is just a safety net,
+// and every tick fans out into several Fabric/Key Vault calls server-side,
+// so a tighter interval left running for hours across open tabs measurably
+// slows the whole site down for everyone (shared App Service compute).
+setInterval(loadLiveJobStatus, 20000);
+</script>
+
+{% else %}
+<div class="cart-header">
+  <h1><span class="step-num">{{ step }}</span> Data Migration</h1>
+  <p>Execute metadata-driven data migration from Source → Snowflake across <strong>RAW → BRONZE → SILVER</strong> layers</p>
+</div>
+
+<!-- ═══════ Job List from Metadata ═══════ -->
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+    <div>
+      <h3 style="margin-bottom:2px;">Migration Jobs</h3>
+      <p style="color:#718096; font-size:0.82rem; margin:0;">Loaded from <strong>Settings → Metadata-Driven Architecture → Per-Table Jobs</strong></p>
+    </div>
+    <button class="btn btn-outline" onclick="loadJobs()" style="padding:6px 14px; font-size:0.82rem;">
+      <span class="material-icons-outlined" style="font-size:14px">refresh</span> Refresh
+    </button>
+  </div>
+  <div id="jobsContainer">
+    <p style="color:#718096; font-size:0.85rem;"><span class="spinner"></span> Loading jobs from settings&hellip;</p>
+  </div>
+  <p id="noJobsMsg" style="display:none; color:#F39C12; font-size:0.85rem; margin-top:8px;">
+    No metadata-driven jobs found. Go to <a href="/settings" style="color:#D30E8C; font-weight:600;">Settings</a>,
+    enable <strong>Metadata-Driven Mode</strong> and configure per-table jobs.
+  </p>
+</div>
+
+<!-- ═══════ Migration Controls ═══════ -->
+<div class="card" id="controlsCard" style="display:none;">
+  <h3>Migration Controls</h3>
+  <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+    <button class="btn btn-success" id="startAllBtn" onclick="startMigration()">
+      <span class="material-icons-outlined" style="font-size:16px">play_arrow</span> Start All Enabled Jobs
+    </button>
+    <button class="btn btn-primary" id="startSelBtn" onclick="startMigration(true)" style="display:none;">
+      <span class="material-icons-outlined" style="font-size:16px">play_circle</span> Start Selected (<span id="selCount">0</span>)
+    </button>
+    <button class="btn" id="cancelBtn" onclick="cancelRun()" disabled style="background:#E74C3C; color:#fff;">
+      <span class="material-icons-outlined" style="font-size:16px">stop</span> Cancel
+    </button>
+    <span id="runStatus" style="margin-left:8px;"></span>
+  </div>
+</div>
+
+<!-- ═══════ Overall Progress ═══════ -->
+<div class="card" id="progressCard" style="display:none;">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:20px; vertical-align:middle; color:#D30E8C;">trending_up</span>
+    Overall Progress
+  </h3>
+  <div style="display:flex; gap:28px; flex-wrap:wrap; margin-bottom:16px;">
+    <div style="text-align:center;">
+      <div style="font-size:2rem; font-weight:700; color:#2D3748;" id="pctDone">0%</div>
+      <div style="color:#718096; font-size:0.78rem;">Complete</div>
+    </div>
+    <div style="text-align:center;">
+      <div style="font-size:2rem; font-weight:700; color:#2D3748;" id="rowsDone">0</div>
+      <div style="color:#718096; font-size:0.78rem;">Rows (RAW)</div>
+    </div>
+    <div style="text-align:center;">
+      <div style="font-size:2rem; font-weight:700; color:#2D3748;" id="jobsDone">0 / 0</div>
+      <div style="color:#718096; font-size:0.78rem;">Jobs Done</div>
+    </div>
+    <div style="text-align:center;">
+      <div style="font-size:2rem; font-weight:700; color:#2D3748;" id="elapsedTime">00:00</div>
+      <div style="color:#718096; font-size:0.78rem;">Elapsed</div>
+    </div>
+  </div>
+  <div style="background:#E2E8F0; border-radius:8px; height:22px; overflow:hidden; position:relative;">
+    <div id="globalBar" style="height:100%; background:linear-gradient(90deg,#D30E8C,#2ECC71); width:0%; transition:width 0.4s; border-radius:8px;"></div>
+    <span id="globalBarLabel" style="position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); font-size:0.72rem; font-weight:700; color:#2D3748;">0%</span>
+  </div>
+</div>
+
+<!-- ═══════ Per-Job Progress with Layer Breakdown ═══════ -->
+<div class="card" id="jobProgressCard" style="display:none;">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:20px; vertical-align:middle;">layers</span>
+    Per-Job Layer Progress
+  </h3>
+  <p style="color:#718096; font-size:0.82rem; margin-bottom:12px;">Each table migrates through three layers: <strong>RAW</strong> (source extract) → <strong>BRONZE</strong> (cleansed + audit cols) → <strong>SILVER</strong> (conformed + hash key)</p>
+  <div id="jobProgressList"></div>
+</div>
+
+<!-- ═══════ Run History ═══════ -->
+<div class="card" id="historyCard" style="display:none;">
+  <h3>Run History</h3>
+  <div id="historyList"></div>
+</div>
+
+<!-- ═══════ Incremental Watermark Tracker ═══════ -->
+<div class="card" id="watermarkCard" style="display:none;">
+  <h3 style="margin-bottom:4px;">
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#553C9A;">water_drop</span>
+    Incremental Watermark Tracker
+  </h3>
+  <p style="color:#718096; font-size:0.82rem; margin-bottom:12px;">Shows the last loaded watermark value per table. Next incremental run will only fetch rows above these values.</p>
+  <div id="watermarkList"></div>
+</div>
+
+<style>
+.job-card { border:1px solid #E2E8F0; border-radius:8px; padding:14px 16px; margin-bottom:12px; background:#FAFBFC; }
+.job-card-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }
+.job-card-title { font-weight:700; font-size:0.9rem; color:#2D3748; }
+.job-card-meta { font-size:0.76rem; color:#718096; }
+.layer-row { display:flex; align-items:center; gap:10px; padding:5px 0; }
+.layer-label { min-width:70px; font-weight:700; font-size:0.78rem; }
+.layer-raw-label { color:#92400E; }
+.layer-bronze-label { color:#9A3412; }
+.layer-silver-label { color:#065F46; }
+.layer-bar-outer { flex:1; background:#E2E8F0; border-radius:5px; height:12px; overflow:hidden; position:relative; }
+.layer-bar-inner { height:100%; border-radius:5px; transition:width 0.4s; }
+.layer-bar-raw    { background:linear-gradient(90deg,#FBBF24,#F59E0B); }
+.layer-bar-bronze { background:linear-gradient(90deg,#FB923C,#EA580C); }
+.layer-bar-silver { background:linear-gradient(90deg,#34D399,#059669); }
+.layer-info { min-width:140px; text-align:right; font-size:0.75rem; color:#4A5568; }
+.layer-st { min-width:80px; text-align:center; }
+.status-badge { padding:2px 10px; border-radius:10px; font-size:0.7rem; font-weight:700; text-transform:uppercase; display:inline-block; }
+.st-pending   { background:#EDF2F7; color:#718096; }
+.st-queued    { background:#FEFCBF; color:#975A16; }
+.st-running   { background:#F7CDE5; color:#8A1F78; }
+.st-completed { background:#C6F6D5; color:#22543D; }
+.st-failed    { background:#FED7D7; color:#9B2C2C; }
+.st-cancelled { background:#E2E8F0; color:#4A5568; }
+.job-cb { width:18px; height:18px; cursor:pointer; }
+</style>
+
+<script>
+const API  = '/api/data-migration';
+const CID  = 'default';
+let allJobs   = [];
+let currentRunId = null;
+let pollTimer    = null;
+
+document.addEventListener('DOMContentLoaded', loadJobs);
+
+/* ═══════ Load jobs from metadata ═══════ */
+async function loadJobs() {
+  const el = document.getElementById('jobsContainer');
+  const noMsg = document.getElementById('noJobsMsg');
+  el.innerHTML = '<p style="color:#D30E8C; font-size:0.85rem;"><span class="spinner"></span> Loading jobs…</p>';
+  noMsg.style.display = 'none';
+  try {
+    const r = await fetch(`${API}/${CID}/jobs`);
+    allJobs = await r.json();
+    if (!allJobs.length) {
+      el.innerHTML = '';
+      noMsg.style.display = '';
+      document.getElementById('controlsCard').style.display = 'none';
+      return;
+    }
+    renderJobTable();
+    document.getElementById('controlsCard').style.display = '';
+    updateStartSelBtn();
+    loadHistory();
+    loadWatermarks();
+  } catch (e) {
+    el.innerHTML = '<p style="color:#E74C3C;">Failed to load jobs: ' + e.message + '</p>';
+  }
+}
+
+function renderJobTable() {
+  const el = document.getElementById('jobsContainer');
+  let h = '<table style="width:100%; border-collapse:collapse; font-size:0.83rem;">';
+  h += '<thead><tr>';
+  h += '<th style="padding:8px; border-bottom:2px solid #E2E8F0; width:30px;"><input type="checkbox" id="allCb" checked onchange="toggleAllCb(this.checked)"></th>';
+  h += '<th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Source</th>';
+  h += '<th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">RAW</th>';
+  h += '<th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">BRONZE</th>';
+  h += '<th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">SILVER</th>';
+  h += '<th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Load Type</th>';
+  h += '<th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Enabled</th>';
+  h += '</tr></thead><tbody>';
+  allJobs.forEach((j, i) => {
+    h += `<tr style="border-bottom:1px solid #E2E8F0;">
+      <td style="padding:7px 8px;"><input type="checkbox" class="job-cb" data-idx="${i}" ${j.enabled?'checked':''} onchange="updateStartSelBtn()"></td>
+      <td style="padding:7px 8px; font-weight:600;">${j.source_schema}.${j.source_table}</td>
+      <td style="padding:7px 8px; text-align:center;"><span class="layer-chip layer-raw">${j.raw_schema}.${j.target_table}</span></td>
+      <td style="padding:7px 8px; text-align:center;"><span class="layer-chip layer-bronze">${j.bronze_schema}.${j.target_table}</span></td>
+      <td style="padding:7px 8px; text-align:center;"><span class="layer-chip layer-silver">${j.silver_schema}.${j.target_table}</span></td>
+      <td style="padding:7px 8px; text-align:center;"><span style="background:${j.load_type==='incremental'?'#E9D8FD':'#FDF2F8'}; color:${j.load_type==='incremental'?'#553C9A':'#8A1F78'}; padding:2px 8px; border-radius:8px; font-size:0.73rem; font-weight:600;">${j.load_type}</span></td>
+      <td style="padding:7px 8px; text-align:center;">${j.enabled ? '<span style="color:#2ECC71; font-weight:700;">&#10003;</span>' : '<span style="color:#A0AEC0;">&#10007;</span>'}</td>
+    </tr>`;
+  });
+  h += '</tbody></table>';
+  h += '<style>.layer-chip{padding:2px 8px;border-radius:8px;font-size:0.72rem;font-weight:600;}.layer-raw{background:#FEF3C7;color:#92400E;}.layer-bronze{background:#FED7AA;color:#9A3412;}.layer-silver{background:#D1FAE5;color:#065F46;}</style>';
+  el.innerHTML = h;
+}
+
+function toggleAllCb(checked) {
+  document.querySelectorAll('.job-cb').forEach(cb => cb.checked = checked);
+  updateStartSelBtn();
+}
+function getSelectedJobIds() {
+  const ids = [];
+  document.querySelectorAll('.job-cb').forEach(cb => {
+    if (cb.checked) ids.push(allJobs[parseInt(cb.dataset.idx)].job_id);
+  });
+  return ids;
+}
+function updateStartSelBtn() {
+  const sel = getSelectedJobIds();
+  const btn = document.getElementById('startSelBtn');
+  document.getElementById('selCount').textContent = sel.length;
+  btn.style.display = sel.length > 0 && sel.length < allJobs.length ? '' : 'none';
+}
+
+/* ═══════ Start migration ═══════ */
+async function startMigration(selectedOnly) {
+  const el = document.getElementById('runStatus');
+  const body = {};
+  if (selectedOnly) body.job_ids = getSelectedJobIds();
+
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Starting migration run…</span>';
+  document.getElementById('startAllBtn').disabled = true;
+  document.getElementById('startSelBtn').disabled = true;
+
+  try {
+    const r = await fetch(`${API}/${CID}/run`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!r.ok) {
+      const err = await r.json().catch(() => ({}));
+      throw new Error(err.detail || 'Failed to start');
+    }
+    const run = await r.json();
+    currentRunId = run.run_id;
+    el.innerHTML = '<span style="color:#2ECC71">&#10003; Run started: ' + run.run_id + '</span>';
+    document.getElementById('cancelBtn').disabled = false;
+    document.getElementById('progressCard').style.display = '';
+    document.getElementById('jobProgressCard').style.display = '';
+    startPolling();
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+    document.getElementById('startAllBtn').disabled = false;
+    document.getElementById('startSelBtn').disabled = false;
+  }
+}
+
+/* ═══════ Polling ═══════ */
+function startPolling() {
+  if (pollTimer) clearInterval(pollTimer);
+  pollTimer = setInterval(fetchProgress, 2000);
+  fetchProgress();
+}
+
+async function fetchProgress() {
+  if (!currentRunId) return;
+  try {
+    const r = await fetch(`${API}/${CID}/run/${currentRunId}/progress`);
+    if (!r.ok) return;
+    const d = await r.json();
+    renderOverallProgress(d);
+    renderJobProgress(d.jobs);
+
+    if (['completed', 'partially_failed', 'cancelled'].includes(d.status)) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+      document.getElementById('startAllBtn').disabled = false;
+      document.getElementById('startSelBtn').disabled = false;
+      document.getElementById('cancelBtn').disabled = true;
+      const statusEl = document.getElementById('runStatus');
+      if (d.status === 'completed')
+        statusEl.innerHTML = '<span style="color:#2ECC71; font-weight:600;">&#10003; All jobs migrated across RAW → BRONZE → SILVER!</span>';
+      else if (d.status === 'partially_failed')
+        statusEl.innerHTML = '<span style="color:#E67E22; font-weight:600;">&#9888; Migration completed with some layer failures.</span>';
+      else
+        statusEl.innerHTML = '<span style="color:#E74C3C;">Migration cancelled.</span>';
+      loadHistory();
+      loadWatermarks();
+    }
+  } catch (e) { /* retry on next tick */ }
+}
+
+function renderOverallProgress(d) {
+  const pct = d.total_jobs > 0 ? Math.round((d.completed_jobs / d.total_jobs) * 100) : 0;
+  document.getElementById('pctDone').textContent = pct + '%';
+  document.getElementById('rowsDone').textContent = (d.migrated_rows || 0).toLocaleString();
+  document.getElementById('jobsDone').textContent = d.completed_jobs + ' / ' + d.total_jobs;
+  document.getElementById('globalBar').style.width = pct + '%';
+  document.getElementById('globalBarLabel').textContent = pct + '%';
+
+  const sec = Math.round(d.elapsed_seconds || 0);
+  document.getElementById('elapsedTime').textContent =
+    String(Math.floor(sec / 60)).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0');
+}
+
+/* ═══════ Per-Job Progress with RAW / BRONZE / SILVER bars ═══════ */
+function renderJobProgress(jobs) {
+  const el = document.getElementById('jobProgressList');
+  if (!jobs || !jobs.length) { el.innerHTML = ''; return; }
+
+  let h = '';
+  jobs.forEach(j => {
+    const stClass = 'st-' + j.status;
+    const elapsed = j.elapsed_seconds ? j.elapsed_seconds.toFixed(1) + 's' : '-';
+
+    h += `<div class="job-card">
+      <div class="job-card-header">
+        <div>
+          <span class="job-card-title">${j.source_schema}.${j.source_table}</span>
+          <span class="job-card-meta">&nbsp;&rarr;&nbsp;${j.target_table} &nbsp;|&nbsp; ${j.load_type} &nbsp;|&nbsp; ${j.rows_migrated.toLocaleString()} rows &nbsp;|&nbsp; ${elapsed}</span>
+        </div>
+        <span class="status-badge ${stClass}">${j.status}</span>
+      </div>`;
+
+    // Layer bars
+    const layers = j.layers || [];
+    if (layers.length) {
+      layers.forEach(ly => {
+        const lname = ly.layer;
+        const lClass = lname === 'RAW' ? 'raw' : lname === 'BRONZE' ? 'bronze' : 'silver';
+        const lyPct = ly.rows > 0 && j.rows_total > 0 ? Math.round((ly.rows / j.rows_total) * 100) :
+                      ly.status === 'completed' ? 100 : ly.status === 'running' ? 50 : 0;
+        const lyStClass = 'st-' + ly.status;
+        h += `<div class="layer-row">
+          <div class="layer-label layer-${lClass}-label">${lname}</div>
+          <div class="layer-bar-outer">
+            <div class="layer-bar-inner layer-bar-${lClass}" style="width:${lyPct}%;"></div>
+          </div>
+          <div class="layer-info">${ly.schema_name}.${j.target_table} — ${(ly.rows||0).toLocaleString()} rows</div>
+          <div class="layer-st"><span class="status-badge ${lyStClass}">${ly.status}</span></div>
+        </div>`;
+        if (ly.error_message) {
+          h += `<div style="padding:0 0 4px 80px; font-size:0.74rem; color:#E74C3C;">&#10007; ${ly.error_message}</div>`;
+        }
+      });
+    } else {
+      // Fallback if no layer info
+      h += `<div class="layer-row"><div style="color:#718096; font-size:0.8rem;">Layer details not available</div></div>`;
+    }
+
+    if (j.error_message) {
+      h += `<div style="padding:4px 0 0 0; font-size:0.76rem; color:#E74C3C; font-weight:600;">Job Error: ${j.error_message}</div>`;
+    }
+    h += '</div>';
+  });
+  el.innerHTML = h;
+}
+
+/* ═══════ Cancel ═══════ */
+async function cancelRun() {
+  if (!currentRunId) return;
+  if (!confirm('Cancel the running migration?')) return;
+  try {
+    await fetch(`${API}/${CID}/run/${currentRunId}/cancel`, { method: 'POST' });
+    document.getElementById('runStatus').innerHTML = '<span style="color:#E74C3C">Cancelling…</span>';
+  } catch (e) {}
+}
+
+/* ═══════ Run History ═══════ */
+async function loadHistory() {
+  try {
+    const r = await fetch(`${API}/${CID}/runs`);
+    const runs = await r.json();
+    if (!runs.length) { document.getElementById('historyCard').style.display = 'none'; return; }
+    document.getElementById('historyCard').style.display = '';
+    let h = '<table style="width:100%; border-collapse:collapse; font-size:0.82rem;">';
+    h += '<thead><tr>';
+    h += '<th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Run ID</th>';
+    h += '<th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Status</th>';
+    h += '<th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Jobs</th>';
+    h += '<th style="text-align:right; padding:8px; border-bottom:2px solid #E2E8F0;">Rows (RAW)</th>';
+    h += '<th style="text-align:right; padding:8px; border-bottom:2px solid #E2E8F0;">Started</th>';
+    h += '</tr></thead><tbody>';
+    runs.forEach(run => {
+      const jobs = run.jobs || [];
+      const done = jobs.filter(j => j.status === 'completed').length;
+      const rows = jobs.reduce((s, j) => s + (j.rows_migrated || 0), 0);
+      const st = run.status || 'idle';
+      const stClass = {'running':'st-running','completed':'st-completed','partially_failed':'st-failed','cancelled':'st-cancelled'}[st] || 'st-pending';
+      const started = run.started_at ? new Date(run.started_at).toLocaleString() : '-';
+      h += `<tr style="border-bottom:1px solid #E2E8F0; cursor:pointer;" onclick="viewRun('${run.run_id}')">
+        <td style="padding:7px 8px; font-weight:500;">${run.run_id}</td>
+        <td style="padding:7px 8px; text-align:center;"><span class="status-badge ${stClass}">${st}</span></td>
+        <td style="padding:7px 8px; text-align:center;">${done} / ${jobs.length}</td>
+        <td style="padding:7px 8px; text-align:right;">${rows.toLocaleString()}</td>
+        <td style="padding:7px 8px; text-align:right;">${started}</td>
+      </tr>`;
+    });
+    h += '</tbody></table>';
+    document.getElementById('historyList').innerHTML = h;
+  } catch (e) {}
+}
+
+async function viewRun(runId) {
+  currentRunId = runId;
+  document.getElementById('progressCard').style.display = '';
+  document.getElementById('jobProgressCard').style.display = '';
+  try {
+    const r = await fetch(`${API}/${CID}/run/${runId}/progress`);
+    const d = await r.json();
+    renderOverallProgress(d);
+    renderJobProgress(d.jobs);
+    if (d.status === 'running') {
+      document.getElementById('cancelBtn').disabled = false;
+      startPolling();
+    }
+  } catch (e) {}
+}
+
+/* ═══════ Watermark Tracker ═══════ */
+async function loadWatermarks() {
+  try {
+    const r = await fetch(`${API}/${CID}/watermarks`);
+    const wms = await r.json();
+    if (!wms || !wms.length) { document.getElementById('watermarkCard').style.display = 'none'; return; }
+    document.getElementById('watermarkCard').style.display = '';
+    let h = '<table style="width:100%; border-collapse:collapse; font-size:0.82rem;">';
+    h += '<thead><tr>';
+    h += '<th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Source Table</th>';
+    h += '<th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Incremental Column</th>';
+    h += '<th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Last Watermark Value</th>';
+    h += '<th style="text-align:right; padding:8px; border-bottom:2px solid #E2E8F0;">Rows Loaded</th>';
+    h += '<th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Last Run ID</th>';
+    h += '<th style="text-align:right; padding:8px; border-bottom:2px solid #E2E8F0;">Updated At</th>';
+    h += '</tr></thead><tbody>';
+    wms.forEach(wm => {
+      const updated = wm.updated_at ? new Date(wm.updated_at).toLocaleString() : '-';
+      h += `<tr style="border-bottom:1px solid #E2E8F0;">
+        <td style="padding:7px 8px; font-weight:600;">${wm.source_schema}.${wm.source_table}</td>
+        <td style="padding:7px 8px;">
+          <span style="background:#E9D8FD; color:#553C9A; padding:2px 8px; border-radius:8px; font-size:0.73rem; font-weight:600;">${wm.incremental_column}</span>
+        </td>
+        <td style="padding:7px 8px;">
+          <span style="background:#FEF3C7; color:#92400E; padding:2px 10px; border-radius:8px; font-size:0.78rem; font-weight:700; font-family:monospace;">${wm.watermark_value}</span>
+        </td>
+        <td style="padding:7px 8px; text-align:right; font-weight:600;">${Number(wm.rows_loaded || 0).toLocaleString()}</td>
+        <td style="padding:7px 8px; font-size:0.75rem; color:#718096;">${wm.run_id || '-'}</td>
+        <td style="padding:7px 8px; text-align:right; font-size:0.75rem; color:#718096;">${updated}</td>
+      </tr>`;
+    });
+    h += '</tbody></table>';
+    document.getElementById('watermarkList').innerHTML = h;
+  } catch (e) {
+    document.getElementById('watermarkCard').style.display = 'none';
+  }
+}
+</script>
+{% endif %}
+{% endblock %}

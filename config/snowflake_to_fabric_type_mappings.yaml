@@ -1,0 +1,88 @@
+# ══════════════════════════════════════════════════════════════════
+# Snowflake → Microsoft Fabric Data Type Mapping Reference
+# ══════════════════════════════════════════════════════════════════
+# Used by the Conversion cart when migrationPath = snowflake_to_fabric.
+# Target types are Fabric Lakehouse (Delta / Spark SQL) types, which is
+# the canonical storage format for Fabric OneLake tables. A parallel
+# Fabric Warehouse (T-SQL) type is provided for reference where it
+# differs materially.
+#
+# Keys are normalised Snowflake type names (lower-case, no precision).
+# Precision/scale on NUMBER/DECIMAL is preserved by the conversion
+# service at runtime.
+# ══════════════════════════════════════════════════════════════════
+
+mappings:
+  # ─── Numeric ───────────────────────────────────────
+  number: "DECIMAL(38,0)"        # NUMBER(p,s) precision/scale preserved at runtime
+  decimal: "DECIMAL(38,0)"
+  numeric: "DECIMAL(38,0)"
+  int: "INT"
+  integer: "INT"
+  bigint: "BIGINT"
+  smallint: "SMALLINT"
+  tinyint: "SMALLINT"            # Delta has no TINYINT distinct from SMALLINT
+  byteint: "SMALLINT"
+  float: "DOUBLE"
+  float4: "FLOAT"
+  float8: "DOUBLE"
+  double: "DOUBLE"
+  "double precision": "DOUBLE"
+  real: "FLOAT"
+
+  # ─── Boolean ───────────────────────────────────────
+  boolean: "BOOLEAN"
+
+  # ─── String ────────────────────────────────────────
+  varchar: "STRING"
+  char: "STRING"
+  character: "STRING"
+  string: "STRING"
+  text: "STRING"
+  nchar: "STRING"
+  nvarchar: "STRING"
+
+  # ─── Date / Time ───────────────────────────────────
+  date: "DATE"
+  time: "STRING"                 # Delta has no TIME type; stored as HH:MM:SS string
+  datetime: "TIMESTAMP"
+  timestamp: "TIMESTAMP"
+  timestamp_ntz: "TIMESTAMP"
+  timestamp_ltz: "TIMESTAMP"
+  timestamp_tz: "TIMESTAMP"      # Delta timestamps are UTC-normalised
+
+  # ─── Binary ────────────────────────────────────────
+  binary: "BINARY"
+  varbinary: "BINARY"
+
+  # ─── Semi-structured ───────────────────────────────
+  variant: "STRING"              # Serialised as JSON string in Delta
+  object: "STRING"               # Or MAP<STRING,STRING> when schema known
+  array: "STRING"                # Or ARRAY<STRING> when element type known
+
+  # ─── Geospatial ────────────────────────────────────
+  geography: "STRING"            # Stored as GeoJSON / WKT string
+  geometry: "STRING"
+
+# ─── Fabric Warehouse (T-SQL) reference overrides ──────
+# Only used when the target is a Fabric Warehouse rather than a Lakehouse.
+warehouse_overrides:
+  number: "DECIMAL(38,0)"
+  int: "INT"
+  bigint: "BIGINT"
+  boolean: "BIT"
+  varchar: "VARCHAR(8000)"
+  string: "VARCHAR(8000)"
+  text: "VARCHAR(8000)"
+  timestamp_ntz: "DATETIME2(6)"
+  timestamp_tz: "DATETIME2(6)"
+  timestamp_ltz: "DATETIME2(6)"
+  variant: "VARCHAR(8000)"
+  binary: "VARBINARY(8000)"
+
+# ─── Notes surfaced in the Conversion UI ───────────────
+notes:
+  - "Fabric Lakehouse tables are Delta/Parquet — VARIANT/OBJECT/ARRAY are serialised to JSON STRING."
+  - "TIMESTAMP_TZ / TIMESTAMP_LTZ are normalised to UTC TIMESTAMP in Delta."
+  - "Snowflake TIME has no Delta equivalent and is stored as a STRING (HH:MM:SS[.ffffff])."
+  - "NUMBER/DECIMAL precision and scale are carried across unchanged (max 38 digits)."

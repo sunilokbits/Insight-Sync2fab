@@ -1,0 +1,1553 @@
+{% extends "layout.html" %}
+
+{% block content %}
+{% set FAB = path_ctx and path_ctx.destination_type == 'fabric' %}
+{% if FAB %}
+<!-- ═══════ Job Scheduler (any source → Fabric) ═══════ -->
+<div class="cart-header">
+  <h1><span class="step-num">{{ step }}</span> Job Scheduler</h1>
+  <p>Schedule Data Movement (Bronze + Silver) runs into Microsoft Fabric, track history, pause/resume/trigger schedules.</p>
+</div>
+
+<div class="fs-tabs-bar">
+  <button class="fs-tab-btn active" data-tab="sched" onclick="fsSwitchTab('sched')">
+    <span class="material-icons-outlined" style="font-size:16px;">schedule</span> Schedules
+  </button>
+  <button class="fs-tab-btn" data-tab="jobs" onclick="fsSwitchTab('jobs')">
+    <span class="material-icons-outlined" style="font-size:16px;">work</span> Saved Jobs
+  </button>
+  <button class="fs-tab-btn" data-tab="hist" onclick="fsSwitchTab('hist')">
+    <span class="material-icons-outlined" style="font-size:16px;">history</span> Run History
+  </button>
+</div>
+
+<div id="fsPaneSched" class="fs-pane">
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+    <h3 style="margin:0;"><span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">schedule</span> Schedules</h3>
+    <button class="btn btn-primary" onclick="fsOpenCreate()"><span class="material-icons-outlined" style="font-size:16px">add</span> New Schedule</button>
+  </div>
+  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px;">
+    <input type="text" id="fsSchedSearch" placeholder="Search by name…" oninput="fsOnSchedFilterChange()"
+      style="padding:5px 10px; border:1px solid #E2E8F0; border-radius:6px; font-size:0.8rem; min-width:180px;">
+    <select id="fsSchedStatusFilter" onchange="fsOnSchedFilterChange()" style="padding:5px 8px; border:1px solid #E2E8F0; border-radius:6px; font-size:0.8rem;">
+      <option value="all">All Statuses</option>
+      <option value="active">Active</option>
+      <option value="paused">Paused</option>
+      <option value="expired">Expired</option>
+    </select>
+    <button class="btn btn-outline" style="padding:4px 10px; font-size:0.76rem;" onclick="fsClearSchedFilters()">Clear</button>
+    <span id="fsSchedCount" style="font-size:0.76rem; color:#94A3B8;"></span>
+  </div>
+  <div style="overflow:auto; margin-top:10px; max-height:420px;">
+    <table class="dm-table" id="fsTable">
+      <thead><tr>
+        <th>Name</th><th>Frequency</th><th>Jobs</th><th>Status</th>
+        <th>Total Runs</th><th>Success</th><th>Failed</th><th>Last Run</th><th>Next Run</th><th>Actions</th>
+      </tr></thead>
+      <tbody id="fsBody"><tr><td colspan="10" style="color:#94A3B8;">No schedules yet.</td></tr></tbody>
+    </table>
+  </div>
+  <div id="fsSchedPager" style="display:flex; align-items:center; justify-content:flex-end; gap:4px; margin-top:8px;"></div>
+</div>
+
+<!-- New Schedule form -->
+<div class="card" id="fsCreateCard" style="display:none;">
+  <h3>New Schedule</h3>
+  <div class="form-grid">
+    <div class="form-group"><label>Name</label><input type="text" id="fsName" placeholder="Nightly Bronze+Silver sync"></div>
+    <div class="form-group"><label>Frequency</label>
+      <select id="fsFrequency">
+        <option value="once">Once</option>
+        <option value="every_15_min">Every 15 minutes</option>
+        <option value="every_30_min">Every 30 minutes</option>
+        <option value="hourly">Hourly</option>
+        <option value="every_6_hours">Every 6 hours</option>
+        <option value="every_12_hours">Every 12 hours</option>
+        <option value="daily" selected>Daily</option>
+        <option value="weekly">Weekly</option>
+      </select>
+    </div>
+    <div class="form-group"><label>Max Retries</label><input type="number" id="fsMaxRetries" value="2" min="0" max="10"></div>
+    <div class="form-group"><label>Notification Email</label><input type="text" id="fsEmail" placeholder="ops@company.com"></div>
+  </div>
+  <p style="color:#718096; font-size:0.82rem; margin:10px 0;">Runs the tables checked in the <strong>Saved Jobs</strong> tab (or, if none are checked, whatever is currently enabled in <a href="/job-configuration" style="color:#D30E8C;">Job Configuration</a>). Load Type, Incremental Column and Primary Key are set <strong>per table</strong> in the Saved Jobs tab (or on <a href="/job-configuration" style="color:#D30E8C;">Job Configuration</a>) since a single schedule can cover many tables with different keys/columns.</p>
+  <div class="switch-row" style="margin-bottom:10px;">
+    <label class="switch"><input type="checkbox" id="fsBuildSilver" checked><span class="slider"></span></label>
+    <span style="font-size:0.85rem;">Build Silver</span>
+  </div>
+  <button class="btn btn-primary" onclick="fsCreate()"><span class="material-icons-outlined" style="font-size:16px">save</span> Create Schedule</button>
+  <button class="btn btn-outline" onclick="fsCloseCreate()">Cancel</button>
+  <span id="fsCreateStatus" style="margin-left:10px;"></span>
+</div>
+</div>
+
+<div id="fsPaneJobs" class="fs-pane" style="display:none;">
+<!-- Saved Jobs (Job Configuration) — pick which tables a new schedule targets -->
+<div class="card" id="fsJobsCard">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+    <h3 style="margin:0;"><span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#CD7F32;">work</span> Saved Jobs <span style="color:#94A3B8; font-weight:400; font-size:0.8rem;">(from Job Configuration)</span></h3>
+    <div style="display:flex; gap:6px;">
+      <button class="btn btn-outline" style="padding:4px 10px; font-size:0.76rem;" onclick="fsJobsSelectAll(true)">Select All</button>
+      <button class="btn btn-outline" style="padding:4px 10px; font-size:0.76rem;" onclick="fsJobsSelectAll(false)">Select None</button>
+      <button class="btn btn-outline" style="padding:4px 10px; font-size:0.76rem;" onclick="fsLoadJobs()" title="Refresh"><span class="material-icons-outlined" style="font-size:14px;">refresh</span></button>
+    </div>
+  </div>
+  <p style="color:#718096; font-size:0.82rem; margin:8px 0;">
+    Every <strong>enabled</strong> table job from <a href="/job-configuration" style="color:#D30E8C;">Job Configuration</a> is listed here so a schedule can target a
+    specific subset of tables. Checked rows are what <strong>New Schedule</strong> will run; unchecked/empty selection falls back to
+    all enabled jobs.
+  </p>
+
+  <!-- Pick a saved job by name, edit its Load Type / Incremental Column /
+       Primary Key here, and save it straight back to Job Configuration
+       (LH_Control.TABLE_JOBS) — no need to leave this page. -->
+  <div style="display:flex; align-items:flex-end; gap:12px; flex-wrap:wrap; background:#F8FAFC; border:1px solid #E2E8F0; border-radius:8px; padding:12px; margin-bottom:12px;">
+    <div class="form-group" style="margin:0; min-width:220px;">
+      <label>Job Name</label>
+      <select id="fsEditJobSel" onchange="fsOnEditJobSelect()">
+        <option value="">— select a saved job —</option>
+      </select>
+    </div>
+    <div class="form-group" style="margin:0;">
+      <label>Load Type</label>
+      <select id="fsEditLoadType" onchange="fsToggleEditIncrCol()" disabled>
+        <option value="full">Full</option>
+        <option value="incremental">Incremental</option>
+      </select>
+    </div>
+    <div class="form-group" style="margin:0; min-width:170px;">
+      <label>Incremental Column</label>
+      <select id="fsEditIncrColSelect" onchange="fsOnIncrColSelectChange()" disabled>
+        <option value="">— none —</option>
+      </select>
+      <input type="text" id="fsEditIncrCol" placeholder="e.g. UPDATED_AT" disabled style="display:none; margin-top:4px;">
+    </div>
+    <div class="form-group" style="margin:0; min-width:170px;">
+      <label>Primary Key</label>
+      <select id="fsEditPkSelect" onchange="fsOnPkSelectChange()" disabled>
+        <option value="">— none —</option>
+      </select>
+      <input type="text" id="fsEditPk" placeholder="e.g. ID" disabled style="display:none; margin-top:4px;">
+    </div>
+    <button class="btn btn-primary" style="padding:7px 14px;" onclick="fsSaveEditJob()" id="fsEditSaveBtn" disabled>
+      <span class="material-icons-outlined" style="font-size:15px;">save</span> Save
+    </button>
+    <span id="fsEditJobStatus" style="font-size:0.78rem;"></span>
+  </div>
+
+  <div style="overflow:auto; max-height:420px;">
+    <table class="dm-table" id="fsJobsTable">
+      <thead><tr>
+        <th style="width:30px;"></th><th>Source Schema</th><th>Source Table</th><th>Load Type</th>
+        <th>Incremental Column</th><th>Primary Key</th>
+      </tr></thead>
+      <tbody id="fsJobsBody"><tr><td colspan="6" style="color:#94A3B8;">Loading&hellip;</td></tr></tbody>
+    </table>
+  </div>
+  <div id="fsJobsPager" style="display:flex; align-items:center; justify-content:flex-end; gap:4px; margin-top:8px;"></div>
+  <p id="fsJobsSummary" style="color:#718096; font-size:0.78rem; margin-top:8px;"></p>
+</div>
+</div>
+
+<div id="fsPaneHist" class="fs-pane" style="display:none;">
+<!-- Run History -->
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+    <h3 style="margin:0;"><span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#8E44AD;">history</span> Run History</h3>
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <label style="font-size:0.76rem; color:#718096;">From</label>
+      <input type="date" id="fsHistFrom" style="padding:4px 8px; border:1px solid #E2E8F0; border-radius:6px; font-size:0.78rem;">
+      <label style="font-size:0.76rem; color:#718096;">To</label>
+      <input type="date" id="fsHistTo" style="padding:4px 8px; border:1px solid #E2E8F0; border-radius:6px; font-size:0.78rem;">
+      <button class="btn btn-outline" style="padding:4px 10px; font-size:0.76rem;" onclick="fsApplyHistFilter()">Apply</button>
+      <button class="btn btn-outline" style="padding:4px 10px; font-size:0.76rem;" onclick="fsClearHistFilter()">Clear</button>
+    </div>
+  </div>
+  <div id="fsHistoryContainer" style="overflow:auto; margin-top:10px;">
+    <p style="color:#94A3B8; font-size:0.85rem;">Select a schedule above to view its run history, or trigger one.</p>
+  </div>
+</div>
+</div>
+
+<style>
+  .dm-table { width:100%; border-collapse:collapse; font-size:0.83rem; }
+  .dm-table th { text-align:left; padding:8px 12px; color:#64748B; border-bottom:2px solid #E2E8F0; font-weight:600; position:sticky; top:0; background:#fff; z-index:1; }
+  .dm-table td { padding:7px 12px; border-bottom:1px solid #EDF2F7; }
+  .badge { padding:2px 10px; border-radius:20px; font-size:0.72rem; font-weight:700; }
+  .badge.active { background:#EAFAF1; color:#196F3D; }
+  .badge.paused { background:#FEF9E7; color:#9A7D0A; }
+  .badge.expired, .badge.disabled { background:#EDF2F7; color:#718096; }
+  .badge.success { background:#EAFAF1; color:#196F3D; }
+  .badge.failed, .badge.partial { background:#FDEDEC; color:#922B21; }
+  .fs-tabs-bar { display:flex; gap:2px; margin-bottom:14px; border-bottom:2px solid #E2E8F0; }
+  .fs-tab-btn { display:flex; align-items:center; gap:6px; background:none; border:none; padding:10px 20px; font-size:0.88rem; font-weight:600; color:#718096; cursor:pointer; border-bottom:3px solid transparent; margin-bottom:-2px; border-radius:6px 6px 0 0; }
+  .fs-tab-btn:hover { color:#D30E8C; background:#F8FAFC; }
+  .fs-tab-btn.active { color:#D30E8C; border-bottom-color:#D30E8C; }
+  .fs-pane { animation: fsFadeIn .15s ease-in; }
+  @keyframes fsFadeIn { from { opacity:0; } to { opacity:1; } }
+</style>
+
+<script>
+const CID = 'default';
+const FS_API = '/api/fabric-scheduler';
+
+function fsOpenCreate() { document.getElementById('fsCreateCard').style.display = ''; }
+function fsCloseCreate() { document.getElementById('fsCreateCard').style.display = 'none'; }
+
+// Tab switching for the Schedules / Saved Jobs / Run History panels.
+function fsSwitchTab(tab) {
+  const panes = { sched: 'fsPaneSched', jobs: 'fsPaneJobs', hist: 'fsPaneHist' };
+  Object.keys(panes).forEach(t => {
+    const pane = document.getElementById(panes[t]);
+    if (pane) pane.style.display = (t === tab) ? '' : 'none';
+    const btn = document.querySelector('.fs-tab-btn[data-tab="' + t + '"]');
+    if (btn) btn.classList.toggle('active', t === tab);
+  });
+}
+
+/* ── Saved Jobs (Job Configuration) list — lets a schedule target a
+   specific subset of tables instead of always "all enabled". Only
+   ENABLED jobs are shown here (disabled ones are managed on Job
+   Configuration and don't make sense to schedule). ── */
+let fsJobsCache = [];
+let fsJobsCheckedSet = new Set();  // persists selection across pagination
+let fsJobsPage = 1;
+const fsJobsPageSize = 10;
+
+async function fsLoadJobs() {
+  const body = document.getElementById('fsJobsBody');
+  body.innerHTML = '<tr><td colspan="6" style="color:#94A3B8;">Loading&hellip;</td></tr>';
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/table-jobs');
+    const d = await r.json();
+    fsJobsCache = (d.table_jobs || []).filter(j => j.enabled);
+    fsJobsCheckedSet = new Set(fsJobsCache.map(fsJobKey));
+    fsJobsPage = 1;
+    fsRenderJobs();
+  } catch (e) {
+    body.innerHTML = '<tr><td colspan="6" style="color:#E74C3C;">Failed to load saved jobs.</td></tr>';
+  }
+}
+
+function fsToggleJobChecked(key, checked) {
+  if (checked) fsJobsCheckedSet.add(key); else fsJobsCheckedSet.delete(key);
+  fsUpdateJobsSummary();
+}
+
+function fsJobsGoToPage(p) { fsJobsPage = p; fsRenderJobs(); }
+
+function fsRenderJobs() {
+  const body = document.getElementById('fsJobsBody');
+  if (!fsJobsCache.length) {
+    body.innerHTML = '<tr><td colspan="6" style="color:#94A3B8;">No enabled jobs \u2014 enable tables on <a href="/job-configuration" style="color:#D30E8C;">Job Configuration</a> first.</td></tr>';
+    fsUpdateJobsSummary();
+    fsRenderEditJobDropdown();
+    fsRenderSimplePager('fsJobsPager', 1, 1, 0, 'fsJobsGoToPage');
+    return;
+  }
+  const totalPages = Math.max(1, Math.ceil(fsJobsCache.length / fsJobsPageSize));
+  fsJobsPage = Math.min(Math.max(1, fsJobsPage), totalPages);
+  const start = (fsJobsPage - 1) * fsJobsPageSize;
+  const pageItems = fsJobsCache.slice(start, start + fsJobsPageSize);
+  body.innerHTML = pageItems.map(j => {
+    const key = fsJobKey(j);
+    const checked = fsJobsCheckedSet.has(key) ? 'checked' : '';
+    return `
+    <tr>
+      <td><input type="checkbox" class="fsJobChk" ${checked} onchange="fsToggleJobChecked('${key}', this.checked)"></td>
+      <td>${j.source_schema || ''}</td>
+      <td style="font-weight:500;">${j.source_table || ''}</td>
+      <td>${j.load_type || 'full'}</td>
+      <td style="font-size:0.78rem;">${j.incremental_column || '\u2014'}</td>
+      <td style="font-size:0.78rem;">${j.primary_key || '\u2014'}</td>
+    </tr>`;
+  }).join('');
+  fsUpdateJobsSummary();
+  fsRenderEditJobDropdown();
+  fsRenderSimplePager('fsJobsPager', fsJobsPage, totalPages, fsJobsCache.length, 'fsJobsGoToPage');
+}
+
+// Populate the "Job Name" dropdown used to inline-edit a single saved
+// job's Load Type / Incremental Column / Primary Key, preserving whatever
+// job is currently selected (e.g. after a Save round-trips fsLoadJobs()).
+// Tracked by stable identity (job_id, falling back to schema.table) —
+// NOT array index, since the array order can change between reloads
+// (e.g. an upserted row moving to a different position), which would
+// otherwise leave the dropdown pointing at the wrong job after Save.
+function fsJobKey(j) { return j.job_id || (j.source_schema + '.' + j.source_table); }
+
+function fsRenderEditJobDropdown() {
+  const sel = document.getElementById('fsEditJobSel');
+  const prevKey = sel.value;
+  sel.innerHTML = '<option value="">\u2014 select a saved job \u2014</option>' +
+    fsJobsCache.map(j => `<option value="${fsJobKey(j)}">${j.source_schema}.${j.source_table}</option>`).join('');
+  if (prevKey && fsJobsCache.some(j => fsJobKey(j) === prevKey)) {
+    sel.value = prevKey;
+    fsOnEditJobSelect();
+  } else {
+    fsClearEditJobFields();
+  }
+}
+
+function fsClearEditJobFields() {
+  document.getElementById('fsEditLoadType').value = 'full';
+  document.getElementById('fsEditLoadType').disabled = true;
+  document.getElementById('fsEditIncrColSelect').innerHTML = '<option value="">\u2014 none \u2014</option>';
+  document.getElementById('fsEditIncrColSelect').disabled = true;
+  document.getElementById('fsEditIncrCol').value = '';
+  document.getElementById('fsEditIncrCol').style.display = 'none';
+  document.getElementById('fsEditIncrCol').disabled = true;
+  document.getElementById('fsEditPkSelect').innerHTML = '<option value="">\u2014 none \u2014</option>';
+  document.getElementById('fsEditPkSelect').disabled = true;
+  document.getElementById('fsEditPk').value = '';
+  document.getElementById('fsEditPk').style.display = 'none';
+  document.getElementById('fsEditPk').disabled = true;
+  document.getElementById('fsEditSaveBtn').disabled = true;
+  document.getElementById('fsEditJobStatus').textContent = '';
+}
+
+// Assessment-driven column metadata, keyed by "SCHEMA.TABLE" (uppercased) —
+// populated by fsLoadColumns(), used to back the Incremental Column /
+// Primary Key dropdowns below. Empty/missing entries just fall back to
+// manual entry (assessment hasn't been run for that table yet).
+let fsColumnsByTable = {};
+
+async function fsLoadColumns() {
+  try {
+    const sr = await fetch('/api/settings/' + CID + '/sources');
+    const sources = await sr.json();
+    // The active path's source (Azure SQL, Snowflake, ...) first.
+    const ACTIVE = {{ (path_ctx.source_type if path_ctx else '') | tojson }};
+    const list = (sources || []).map(s => s.connection || s);
+    const src = list.find(s => s.source_type === ACTIVE) || list[0];
+    const sid = src ? src.source_id : null;
+    if (!sid) return;
+    const cr = await fetch('/api/assessment/' + CID + '/' + sid + '/columns');
+    if (!cr.ok) return;
+    const cols = await cr.json();
+    fsColumnsByTable = {};
+    (cols || []).forEach(c => {
+      fsColumnsByTable[(c.schema_name + '.' + c.table_name).toUpperCase()] = c;
+    });
+  } catch (e) { /* assessment not run yet — dropdowns fall back to manual entry */ }
+}
+
+// Populate a column-picker <select>/<input> pair: real columns (if known
+// for this table) plus a "Custom…" option that reveals the manual text
+// input for tables not yet assessed or values outside the discovered list.
+function fsPopulateColSelect(selectId, inputId, columns, currentValue) {
+  const sel = document.getElementById(selectId);
+  const inp = document.getElementById(inputId);
+  const opts = ['<option value="">\u2014 none \u2014</option>']
+    .concat((columns || []).map(c => `<option value="${c}">${c}</option>`))
+    .concat(['<option value="__custom__">\u270f\ufe0f Custom (type manually)\u2026</option>']);
+  sel.innerHTML = opts.join('');
+  if (currentValue && (columns || []).includes(currentValue)) {
+    sel.value = currentValue;
+    inp.style.display = 'none';
+    inp.value = currentValue;
+  } else if (currentValue) {
+    sel.value = '__custom__';
+    inp.style.display = '';
+    inp.value = currentValue;
+  } else {
+    sel.value = '';
+    inp.style.display = 'none';
+    inp.value = '';
+  }
+}
+
+function fsOnIncrColSelectChange() {
+  const sel = document.getElementById('fsEditIncrColSelect');
+  const inp = document.getElementById('fsEditIncrCol');
+  if (sel.value === '__custom__') { inp.style.display = ''; inp.focus(); }
+  else { inp.style.display = 'none'; inp.value = sel.value; }
+}
+
+function fsOnPkSelectChange() {
+  const sel = document.getElementById('fsEditPkSelect');
+  const inp = document.getElementById('fsEditPk');
+  if (sel.value === '__custom__') { inp.style.display = ''; inp.focus(); }
+  else { inp.style.display = 'none'; inp.value = sel.value; }
+}
+
+function fsIncrColValue() {
+  const sel = document.getElementById('fsEditIncrColSelect');
+  const inp = document.getElementById('fsEditIncrCol');
+  return (sel.value === '__custom__' ? inp.value : sel.value).trim();
+}
+
+function fsPkValue() {
+  const sel = document.getElementById('fsEditPkSelect');
+  const inp = document.getElementById('fsEditPk');
+  return (sel.value === '__custom__' ? inp.value : sel.value).trim();
+}
+
+// Load the selected job's current values into the edit fields.
+function fsOnEditJobSelect() {
+  const sel = document.getElementById('fsEditJobSel');
+  const key = sel.value;
+  document.getElementById('fsEditJobStatus').textContent = '';
+  if (key === '') { fsClearEditJobFields(); return; }
+  const j = fsJobsCache.find(x => fsJobKey(x) === key);
+  if (!j) { fsClearEditJobFields(); return; }
+  document.getElementById('fsEditLoadType').disabled = false;
+  document.getElementById('fsEditLoadType').value = j.load_type || 'full';
+  document.getElementById('fsEditPkSelect').disabled = false;
+  document.getElementById('fsEditSaveBtn').disabled = false;
+
+  const tableKey = (j.source_schema + '.' + j.source_table).toUpperCase();
+  const meta = fsColumnsByTable[tableKey];
+  const cols = meta && meta.columns ? meta.columns : [];
+  fsPopulateColSelect('fsEditPkSelect', 'fsEditPk', cols, j.primary_key || '');
+  fsPopulateColSelect('fsEditIncrColSelect', 'fsEditIncrCol', cols, j.incremental_column || '');
+  fsToggleEditIncrCol();
+}
+
+// Incremental Column only means anything for incremental loads (mirrors
+// the same enable/disable behaviour on the Job Configuration page).
+function fsToggleEditIncrCol() {
+  const isIncr = document.getElementById('fsEditLoadType').value === 'incremental';
+  document.getElementById('fsEditIncrColSelect').disabled = !isIncr;
+  document.getElementById('fsEditIncrCol').disabled = !isIncr;
+}
+
+// Save the edited Load Type / Incremental Column / Primary Key for the
+// selected job straight back to Job Configuration (LH_Control.TABLE_JOBS)
+// via a merge-by-job_id upsert — other saved jobs are left untouched.
+async function fsSaveEditJob() {
+  const sel = document.getElementById('fsEditJobSel');
+  const key = sel.value;
+  const statusEl = document.getElementById('fsEditJobStatus');
+  if (key === '') return;
+  const j = fsJobsCache.find(x => fsJobKey(x) === key);
+  if (!j) return;
+  const updated = {
+    ...j,
+    load_type: document.getElementById('fsEditLoadType').value,
+    incremental_column: fsIncrColValue(),
+    primary_key: fsPkValue(),
+  };
+  // Lock the picker/Save button for the duration of this save so a second
+  // edit can't be submitted (or the dropdown re-selected) before this one's
+  // round-trip (fetch + fsLoadJobs() refresh) finishes.
+  sel.disabled = true;
+  document.getElementById('fsEditSaveBtn').disabled = true;
+  statusEl.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Saving\u2026</span>';
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/table-jobs', {
+      method: 'PUT', headers: {'Content-Type':'application/json'}, body: JSON.stringify({table_jobs: [updated]})
+    });
+    if (!r.ok) throw new Error('Save failed');
+    statusEl.innerHTML = '<span style="color:#2ECC71">&#10003; Saved.</span>';
+    await fsLoadJobs();
+  } catch (e) {
+    statusEl.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  } finally {
+    sel.disabled = false;
+  }
+}
+
+function fsJobsSelectAll(state) {
+  fsJobsCheckedSet = state ? new Set(fsJobsCache.map(fsJobKey)) : new Set();
+  fsRenderJobs();
+}
+
+function fsUpdateJobsSummary() {
+  const total = fsJobsCache.length;
+  const checked = fsJobsCheckedSet.size;
+  const el = document.getElementById('fsJobsSummary');
+  if (!el) return;
+  el.textContent = total
+    ? `${checked} of ${total} table(s) selected` + (checked === 0 ? ' \u2014 New Schedule will fall back to all enabled jobs.' : '.')
+    : '';
+}
+
+// Which job_ids are currently checked in the Saved Jobs list (used by
+// fsCreate()), tracked across pages via fsJobsCheckedSet. Empty array =
+// let the backend fall back to "all enabled".
+function fsSelectedJobIds() {
+  return Array.from(fsJobsCheckedSet);
+}
+
+async function fsLoadSchedules() {
+  try {
+    const r = await fetch(FS_API + '/' + CID + '/schedules');
+    fsSchedulesCache = await r.json();
+  } catch (e) {
+    fsSchedulesCache = [];
+  }
+  fsRenderSchedules();
+}
+
+// Cached schedule list + client-side name/status filtering (Schedules panel filter).
+let fsSchedulesCache = [];
+let fsSchedPage = 1;
+const fsSchedPageSize = 10;
+
+// Generic "Page X of Y" pager renderer shared by the Schedules, Saved Jobs
+// and Run History tables — fnName is the name of a global go-to-page
+// function (e.g. 'fsSchedGoToPage') used to wire up the Prev/Next buttons.
+function fsRenderSimplePager(containerId, page, totalPages, totalCount, fnName) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  if (totalPages <= 1) {
+    el.innerHTML = totalCount ? `<span style="font-size:0.75rem; color:#94A3B8;">${totalCount} row(s)</span>` : '';
+    return;
+  }
+  el.innerHTML = `
+    <button class="btn btn-outline" style="padding:3px 10px; font-size:0.74rem;" ${page <= 1 ? 'disabled' : ''} onclick="${fnName}(${page - 1})">&lsaquo; Prev</button>
+    <span style="font-size:0.76rem; color:#64748B; margin:0 10px;">Page ${page} of ${totalPages} &middot; ${totalCount} row(s)</span>
+    <button class="btn btn-outline" style="padding:3px 10px; font-size:0.74rem;" ${page >= totalPages ? 'disabled' : ''} onclick="${fnName}(${page + 1})">Next &rsaquo;</button>`;
+}
+
+function fsOnSchedFilterChange() { fsSchedPage = 1; fsRenderSchedules(); }
+function fsSchedGoToPage(p) { fsSchedPage = p; fsRenderSchedules(); }
+
+function fsClearSchedFilters() {
+  document.getElementById('fsSchedSearch').value = '';
+  document.getElementById('fsSchedStatusFilter').value = 'all';
+  fsSchedPage = 1;
+  fsRenderSchedules();
+}
+
+function fsRenderSchedules() {
+  const search = (document.getElementById('fsSchedSearch').value || '').trim().toLowerCase();
+  const statusFilter = document.getElementById('fsSchedStatusFilter').value;
+  let scheds = fsSchedulesCache || [];
+  if (search) scheds = scheds.filter(s => (s.name || '').toLowerCase().includes(search));
+  if (statusFilter !== 'all') scheds = scheds.filter(s => s.status === statusFilter);
+  document.getElementById('fsSchedCount').textContent = fsSchedulesCache.length
+    ? `${scheds.length} of ${fsSchedulesCache.length} schedule(s)` : '';
+
+  const totalPages = Math.max(1, Math.ceil(scheds.length / fsSchedPageSize));
+  fsSchedPage = Math.min(Math.max(1, fsSchedPage), totalPages);
+  const pageStart = (fsSchedPage - 1) * fsSchedPageSize;
+  const pagedScheds = scheds.slice(pageStart, pageStart + fsSchedPageSize);
+
+  document.getElementById('fsBody').innerHTML = pagedScheds.map(s => {
+      const jobCount = (s.job_ids && s.job_ids.length) ? s.job_ids.length
+        : (s.tables && s.tables.length) ? s.tables.length : 'all enabled';
+      return `
+      <tr>
+        <td style="font-weight:600;">${s.name}</td>
+        <td>${s.frequency}</td>
+        <td style="font-size:0.78rem;">${jobCount}</td>
+        <td><span class="badge ${s.status}">${s.status}</span></td>
+        <td>${s.total_runs}</td>
+        <td style="color:#196F3D;">${s.total_successes}</td>
+        <td style="color:#922B21;">${s.total_failures}</td>
+        <td style="font-size:0.75rem;">${s.last_run_at ? new Date(s.last_run_at).toLocaleString() : '-'}</td>
+        <td style="font-size:0.75rem;">${s.next_run_at ? new Date(s.next_run_at).toLocaleString() : '-'}</td>
+        <td style="white-space:nowrap;">
+          <button class="btn btn-outline" style="padding:3px 8px; font-size:0.72rem;" onclick="fsTrigger('${s.schedule_id}')" title="Run Now">
+            <span class="material-icons-outlined" style="font-size:14px;">play_arrow</span></button>
+          ${s.status === 'active'
+            ? `<button class="btn btn-outline" style="padding:3px 8px; font-size:0.72rem;" onclick="fsPause('${s.schedule_id}')" title="Pause"><span class="material-icons-outlined" style="font-size:14px;">pause</span></button>`
+            : `<button class="btn btn-outline" style="padding:3px 8px; font-size:0.72rem;" onclick="fsResume('${s.schedule_id}')" title="Resume"><span class="material-icons-outlined" style="font-size:14px;">play_circle</span></button>`}
+          <button class="btn btn-outline" style="padding:3px 8px; font-size:0.72rem;" onclick="fsShowHistory('${s.schedule_id}')" title="History"><span class="material-icons-outlined" style="font-size:14px;">history</span></button>
+          <button class="btn btn-outline" style="padding:3px 8px; font-size:0.72rem; color:#E74C3C;" onclick="fsDelete('${s.schedule_id}')" title="Delete"><span class="material-icons-outlined" style="font-size:14px;">delete</span></button>
+        </td>
+      </tr>`;
+    }).join('') || `<tr><td colspan="10" style="color:#94A3B8;">${fsSchedulesCache.length ? 'No schedules match the current filter.' : 'No schedules yet.'}</td></tr>`;
+  fsRenderSimplePager('fsSchedPager', fsSchedPage, totalPages, scheds.length, 'fsSchedGoToPage');
+}
+
+async function fsCreate() {
+  const el = document.getElementById('fsCreateStatus');
+  const payload = {
+    name: document.getElementById('fsName').value.trim() || 'Untitled schedule',
+    frequency: document.getElementById('fsFrequency').value,
+    max_retries: parseInt(document.getElementById('fsMaxRetries').value) || 2,
+    notification_email: document.getElementById('fsEmail').value.trim(),
+    build_silver: document.getElementById('fsBuildSilver').checked,
+    job_ids: fsSelectedJobIds(),  // [] = fall back to all enabled Job Configuration jobs
+    // Load Type / Incremental Column / Primary Key are per-table (set in
+    // the Saved Jobs list above, or on Job Configuration) — not sent here.
+  };
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Creating…</span>';
+  try {
+    const r = await fetch(FS_API + '/' + CID + '/schedules', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload)
+    });
+    if (!r.ok) throw new Error('Create failed');
+    el.innerHTML = '<span style="color:#2ECC71">&#10003; Schedule created.</span>';
+    fsCloseCreate(); fsLoadSchedules();
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+async function fsPause(id) { await fetch(FS_API + '/' + CID + '/schedules/' + id + '/pause', {method:'POST'}); fsLoadSchedules(); }
+async function fsResume(id) { await fetch(FS_API + '/' + CID + '/schedules/' + id + '/resume', {method:'POST'}); fsLoadSchedules(); }
+async function fsDelete(id) {
+  if (!confirm('Delete this schedule?')) return;
+  await fetch(FS_API + '/' + CID + '/schedules/' + id, {method:'DELETE'}); fsLoadSchedules();
+}
+// Currently displayed schedule's history (for the date-range filter to
+// re-query against without needing the schedule id passed again).
+let fsCurrentHistoryScheduleId = null;
+let fsHistFullCache = [];
+let fsHistPage = 1;
+const fsHistPageSize = 10;
+
+async function fsTrigger(id) {
+  const el = document.getElementById('fsHistoryContainer');
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Running…</span>';
+  try {
+    await fetch(FS_API + '/' + CID + '/schedules/' + id + '/trigger', {method:'POST'});
+    fsLoadSchedules(); fsShowHistory(id);
+  } catch (e) {}
+}
+async function fsShowHistory(id) {
+  fsCurrentHistoryScheduleId = id;
+  fsSwitchTab('hist');
+  await fsRenderHistory();
+}
+
+function fsApplyHistFilter() {
+  if (!fsCurrentHistoryScheduleId) return;
+  fsRenderHistory();
+}
+
+function fsClearHistFilter() {
+  document.getElementById('fsHistFrom').value = '';
+  document.getElementById('fsHistTo').value = '';
+  if (fsCurrentHistoryScheduleId) fsRenderHistory();
+}
+
+async function fsRenderHistory() {
+  const id = fsCurrentHistoryScheduleId;
+  const el = document.getElementById('fsHistoryContainer');
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Loading…</span>';
+  try {
+    const fromDate = document.getElementById('fsHistFrom').value;
+    const toDate = document.getElementById('fsHistTo').value;
+    const params = new URLSearchParams({ limit: '20' });
+    if (fromDate) params.set('from_date', fromDate);
+    if (toDate) params.set('to_date', toDate);
+    const r = await fetch(FS_API + '/' + CID + '/schedules/' + id + '/history?' + params.toString());
+    fsHistFullCache = await r.json();
+    fsHistPage = 1;
+    fsRenderHistoryTable();
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">Failed to load history.</span>';
+  }
+}
+
+function fsHistGoToPage(p) { fsHistPage = p; fsRenderHistoryTable(); }
+
+function fsRenderHistoryTable() {
+  const el = document.getElementById('fsHistoryContainer');
+  const hist = fsHistFullCache || [];
+  if (!hist.length) { el.innerHTML = '<p style="color:#94A3B8; font-size:0.85rem;">No runs found for the selected date range.</p>'; return; }
+  const totalPages = Math.max(1, Math.ceil(hist.length / fsHistPageSize));
+  fsHistPage = Math.min(Math.max(1, fsHistPage), totalPages);
+  const start = (fsHistPage - 1) * fsHistPageSize;
+  const pageItems = hist.slice(start, start + fsHistPageSize);
+  let h = '<p style="color:#94A3B8; font-size:0.76rem; margin-bottom:6px;">Showing latest ' + hist.length + ' run(s), stored in LH_Control.SCHEDULE_HISTORY.</p>';
+  h += '<div style="max-height:360px; overflow-y:auto;"><table class="dm-table"><thead><tr><th>Triggered</th><th>Outcome</th><th>Run ID</th><th>Rows</th><th>Jobs OK</th><th>Jobs Failed</th><th>Error</th></tr></thead><tbody>';
+  pageItems.forEach(x => {
+    h += `<tr><td style="font-size:0.78rem;">${new Date(x.triggered_at).toLocaleString()}</td>
+      <td><span class="badge ${x.outcome}">${x.outcome}</span></td>
+      <td><code style="font-size:0.72rem;">${x.run_id||'-'}</code></td>
+      <td>${(x.total_rows||0).toLocaleString()}</td><td>${x.jobs_succeeded}</td><td>${x.jobs_failed}</td>
+      <td style="color:#E74C3C; font-size:0.78rem;">${x.error_summary||''}</td></tr>`;
+  });
+  h += '</tbody></table></div>';
+  h += '<div id="fsHistPager" style="display:flex; align-items:center; justify-content:flex-end; gap:4px; margin-top:8px;"></div>';
+  el.innerHTML = h;
+  fsRenderSimplePager('fsHistPager', fsHistPage, totalPages, hist.length, 'fsHistGoToPage');
+}
+
+document.addEventListener('DOMContentLoaded', async () => {
+  fsLoadSchedules();
+  await fsLoadColumns();
+  fsLoadJobs();
+});
+</script>
+
+{% else %}
+<div class="cart-header">
+  <h1>
+    <span class="step-num">{{ step }}</span>
+    Job Scheduler
+  </h1>
+  <p>Schedule migration jobs, view upcoming runs, and track full execution history &nbsp;
+    <span class="badge badge-db" title="Data persisted in Snowflake">
+      <span class="material-icons-outlined" style="font-size:13px;vertical-align:middle;">cloud_done</span>
+      Snowflake DB
+    </span>
+  </p>
+</div>
+
+<!-- ═══════ Toolbar ═══════ -->
+<div style="display:flex; gap:10px; margin-bottom:14px; flex-wrap:wrap; align-items:center;">
+  <button class="btn btn-primary" onclick="openCreateModal()">
+    <span class="material-icons-outlined" style="font-size:16px">add_alarm</span>
+    New Schedule
+  </button>
+  <button class="btn btn-sm" onclick="loadAll()" style="padding:6px 14px;">
+    <span class="material-icons-outlined" style="font-size:14px">refresh</span> Refresh
+  </button>
+  <span id="globalStatus" style="font-size:0.82rem; color:#718096;"></span>
+</div>
+
+<!-- ═══════ Active Schedules ═══════ -->
+<div class="card" id="schedulesCard">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+    <h3 style="margin:0;">
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">schedule</span>
+      Active Schedules
+    </h3>
+    <div class="date-filter-bar">
+      <label class="filter-label">From</label>
+      <input type="date" id="schedFromDate" class="filter-date" onchange="loadSchedules()">
+      <label class="filter-label">To</label>
+      <input type="date" id="schedToDate" class="filter-date" onchange="loadSchedules()">
+      <button class="btn-clear" onclick="clearSchedDates()" title="Clear date filters">
+        <span class="material-icons-outlined" style="font-size:14px;">clear</span>
+      </button>
+      <span id="schedCount" style="font-size:0.78rem; color:#A0AEC0; margin-left:6px;"></span>
+    </div>
+  </div>
+  <div id="schedulesContainer" style="overflow-x:auto;">
+    <table id="schedulesTbl" style="width:100%; border-collapse:collapse; font-size:0.82rem; min-width:1000px;">
+      <thead>
+        <tr>
+          <th class="th">Name</th>
+          <th class="th">Frequency</th>
+          <th class="th">Preferred Time</th>
+          <th class="th">Status</th>
+          <th class="th">Jobs</th>
+          <th class="th">Total Runs</th>
+          <th class="th" style="color:#2ECC71">Success</th>
+          <th class="th" style="color:#E74C3C">Failed</th>
+          <th class="th">Last Run</th>
+          <th class="th">Next Run</th>
+          <th class="th">Created</th>
+          <th class="th" style="text-align:center;">Actions</th>
+        </tr>
+      </thead>
+      <tbody id="schedulesBody"></tbody>
+    </table>
+  </div>
+  <p id="noSchedulesMsg" style="color:#718096; font-size:0.82rem; margin-top:10px; display:none;">
+    No schedules configured. Click <strong>New Schedule</strong> to create one.
+  </p>
+</div>
+
+<!-- ═══════ Run History ═══════ -->
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; flex-wrap:wrap; gap:8px;">
+    <h3 style="margin:0;">
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#F39C12;">history</span>
+      Run History
+    </h3>
+    <div class="date-filter-bar">
+      <select id="historyFilter" onchange="renderHistory()" style="font-size:0.8rem; padding:4px 8px; border:1px solid #E2E8F0; border-radius:4px;">
+        <option value="all">All Schedules</option>
+      </select>
+      <select id="outcomeFilter" onchange="renderHistory()" style="font-size:0.8rem; padding:4px 8px; border:1px solid #E2E8F0; border-radius:4px;">
+        <option value="all">All Outcomes</option>
+        <option value="success">Success</option>
+        <option value="partial">Partial</option>
+        <option value="failed">Failed</option>
+        <option value="cancelled">Cancelled</option>
+        <option value="running">Running</option>
+      </select>
+      <label class="filter-label">From</label>
+      <input type="date" id="histFromDate" class="filter-date" onchange="loadHistory()">
+      <label class="filter-label">To</label>
+      <input type="date" id="histToDate" class="filter-date" onchange="loadHistory()">
+      <button class="btn-clear" onclick="clearHistDates()" title="Clear date filters">
+        <span class="material-icons-outlined" style="font-size:14px;">clear</span>
+      </button>
+      <span id="histCount" style="font-size:0.78rem; color:#A0AEC0;"></span>
+    </div>
+  </div>
+  <div style="overflow-x:auto;">
+    <table id="historyTbl" style="width:100%; border-collapse:collapse; font-size:0.82rem; min-width:1100px;">
+      <thead>
+        <tr>
+          <th class="th">Schedule</th>
+          <th class="th">Outcome</th>
+          <th class="th">Triggered</th>
+          <th class="th">Started</th>
+          <th class="th">Completed</th>
+          <th class="th">Duration</th>
+          <th class="th">Rows</th>
+          <th class="th">Jobs OK</th>
+          <th class="th">Jobs Fail</th>
+          <th class="th">Run ID</th>
+          <th class="th" style="text-align:center;">Log</th>
+        </tr>
+      </thead>
+      <tbody id="historyBody"></tbody>
+    </table>
+  </div>
+  <p id="noHistoryMsg" style="color:#718096; font-size:0.82rem; margin-top:10px; display:none;">
+    No run history yet. Trigger or wait for a scheduled run.
+  </p>
+</div>
+
+<!-- ═══════ Summary KPIs ═══════ -->
+<div class="card" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(150px,1fr)); gap:14px;">
+  <div class="kpi-box">
+    <div class="kpi-label">Total Schedules</div>
+    <div class="kpi-value" id="kpiSchedCount">0</div>
+  </div>
+  <div class="kpi-box">
+    <div class="kpi-label">Active</div>
+    <div class="kpi-value" style="color:#2ECC71" id="kpiActive">0</div>
+  </div>
+  <div class="kpi-box">
+    <div class="kpi-label">Paused</div>
+    <div class="kpi-value" style="color:#F39C12" id="kpiPaused">0</div>
+  </div>
+  <div class="kpi-box">
+    <div class="kpi-label">Total Runs</div>
+    <div class="kpi-value" id="kpiTotalRuns">0</div>
+  </div>
+  <div class="kpi-box">
+    <div class="kpi-label">Successes</div>
+    <div class="kpi-value" style="color:#2ECC71" id="kpiSuccesses">0</div>
+  </div>
+  <div class="kpi-box">
+    <div class="kpi-label">Failures</div>
+    <div class="kpi-value" style="color:#E74C3C" id="kpiFails">0</div>
+  </div>
+</div>
+
+<!-- ═══════ Create / Edit Modal ═══════ -->
+<div id="schedModal" class="modal-overlay" style="display:none;">
+  <div class="modal-box">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+      <h3 id="modalTitle" style="margin:0;">New Schedule</h3>
+      <span class="material-icons-outlined" style="cursor:pointer; color:#A0AEC0;" onclick="closeModal()">close</span>
+    </div>
+
+    <div class="form-grid">
+      <div class="form-group" style="grid-column:1/-1;">
+        <label>Schedule Name *</label>
+        <input type="text" id="fName" placeholder="e.g. Nightly Full Load">
+      </div>
+      <div class="form-group" style="grid-column:1/-1;">
+        <label>Description</label>
+        <input type="text" id="fDesc" placeholder="Optional description">
+      </div>
+    </div>
+
+    <!-- Job Selection -->
+    <div style="margin:12px 0;">
+      <label style="font-weight:600; font-size:0.84rem;">Select Jobs from Metadata</label>
+      <p style="color:#718096; font-size:0.76rem; margin:2px 0 8px;">Choose which table jobs this schedule should run. Leave empty to run all enabled jobs.</p>
+      <div id="jobCheckboxes" style="max-height:180px; overflow-y:auto; border:1px solid #E2E8F0; border-radius:6px; padding:8px; background:#FAFAFA;"></div>
+    </div>
+
+    <div class="form-grid">
+      <div class="form-group">
+        <label>Frequency *</label>
+        <select id="fFreq" onchange="onFreqChange()">
+          <option value="once">Once</option>
+          <option value="every_5_min">Every 5 min</option>
+          <option value="every_15_min">Every 15 min</option>
+          <option value="every_30_min">Every 30 min</option>
+          <option value="hourly">Hourly</option>
+          <option value="every_6_hours">Every 6 hours</option>
+          <option value="every_12_hours">Every 12 hours</option>
+          <option value="daily" selected>Daily</option>
+          <option value="weekly">Weekly</option>
+          <option value="monthly">Monthly</option>
+          <option value="cron">Custom Cron</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Preferred Time (HH:MM)</label>
+        <input type="time" id="fTime" value="02:00">
+      </div>
+      <div class="form-group" id="cronGroup" style="display:none;">
+        <label>Cron Expression</label>
+        <input type="text" id="fCron" placeholder="0 */6 * * *">
+        <small style="color:#718096; font-size:0.72rem;">min hour day month weekday</small>
+      </div>
+      <div class="form-group">
+        <label>Start Date</label>
+        <input type="date" id="fStartDate">
+      </div>
+      <div class="form-group">
+        <label>End Date (optional)</label>
+        <input type="date" id="fEndDate">
+      </div>
+    </div>
+
+    <div class="form-grid" style="margin-top:8px;">
+      <div class="form-group">
+        <label>Max Retries</label>
+        <input type="number" id="fRetries" value="0" min="0" max="10">
+      </div>
+      <div class="form-group">
+        <label>Retry Delay (min)</label>
+        <input type="number" id="fRetryDelay" value="5" min="1" max="60">
+      </div>
+      <div class="form-group">
+        <label>Notification Email</label>
+        <input type="email" id="fEmail" placeholder="team@example.com">
+      </div>
+    </div>
+    <div style="display:flex; gap:14px; margin-top:6px;">
+      <label style="font-size:0.82rem; display:flex; align-items:center; gap:4px;">
+        <input type="checkbox" id="fNotifyFail" checked> Notify on Failure
+      </label>
+      <label style="font-size:0.82rem; display:flex; align-items:center; gap:4px;">
+        <input type="checkbox" id="fNotifyOk"> Notify on Success
+      </label>
+    </div>
+
+    <div style="display:flex; gap:10px; margin-top:16px; justify-content:flex-end;">
+      <button class="btn" onclick="closeModal()" style="background:#E2E8F0; color:#2D3748;">Cancel</button>
+      <button class="btn btn-primary" id="modalSaveBtn" onclick="saveSchedule()">Create Schedule</button>
+    </div>
+    <div id="modalStatus" style="margin-top:8px;"></div>
+  </div>
+</div>
+
+<!-- ═══════ Log Detail Modal ═══════ -->
+<div id="logModal" class="modal-overlay" style="display:none;">
+  <div class="modal-box" style="width:720px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+      <h3 id="logModalTitle" style="margin:0;">
+        <span class="material-icons-outlined" style="font-size:20px; vertical-align:middle; color:#F39C12;">description</span>
+        Run Log Details
+      </h3>
+      <span class="material-icons-outlined" style="cursor:pointer; color:#A0AEC0;" onclick="closeLogModal()">close</span>
+    </div>
+
+    <div id="logModalBody" style="font-size:0.84rem;">
+      <!-- Populated by JS -->
+    </div>
+
+    <div style="display:flex; gap:10px; margin-top:16px; justify-content:flex-end;">
+      <button class="btn" onclick="closeLogModal()" style="background:#E2E8F0; color:#2D3748;">Close</button>
+    </div>
+  </div>
+</div>
+
+<style>
+  .th  { text-align:left; padding:8px; border-bottom:2px solid #E2E8F0; white-space:nowrap; font-size:0.78rem; color:#4A5568; text-transform:uppercase; letter-spacing:0.4px; }
+  #schedulesBody td, #historyBody td { padding:7px 8px; border-bottom:1px solid #EDF2F7; }
+
+  /* Expandable scheduled-job sub-rows */
+  .sched-job-row td { padding:5px 8px !important; border-bottom:1px solid #EDF2F7; font-size:0.78rem; }
+  .sched-job-row:hover { background:#EEF4FA !important; }
+  .sched-job-toggle { display:inline-flex; align-items:center; gap:2px; }
+  .sched-main-row:hover { background:#FAFBFC; }
+
+  /* Status badges */
+  .badge { display:inline-block; padding:2px 10px; border-radius:10px; font-size:0.72rem; font-weight:600; text-transform:uppercase; }
+  .badge-active   { background:#D1FAE5; color:#065F46; }
+  .badge-paused   { background:#FEF3C7; color:#92400E; }
+  .badge-disabled { background:#E2E8F0; color:#4A5568; }
+  .badge-expired  { background:#FEE2E2; color:#991B1B; }
+  .badge-db       { background:#E0F2FE; color:#0369A1; padding:2px 8px; border-radius:6px; font-size:0.7rem; font-weight:500; letter-spacing:0; text-transform:none; }
+
+  /* Outcome badges */
+  .out-success   { background:#D1FAE5; color:#065F46; }
+  .out-partial   { background:#FEF3C7; color:#92400E; }
+  .out-failed    { background:#FEE2E2; color:#991B1B; }
+  .out-cancelled { background:#E2E8F0; color:#4A5568; }
+  .out-running   { background:#DBEAFE; color:#1E3A8A; }
+  .out-pending   { background:#F3F4F6; color:#6B7280; }
+
+  /* KPI */
+  .kpi-box    { text-align:center; padding:14px 10px; background:#F7FAFC; border-radius:8px; }
+  .kpi-label  { font-size:0.72rem; color:#718096; text-transform:uppercase; letter-spacing:0.4px; margin-bottom:4px; }
+  .kpi-value  { font-size:1.5rem; font-weight:700; color:#2D3748; }
+
+  /* Action buttons */
+  .act-btn { border:none; background:none; cursor:pointer; padding:3px; border-radius:4px; }
+  .act-btn:hover { background:#EDF2F7; }
+
+  /* Modal */
+  .modal-overlay { position:fixed; inset:0; background:rgba(0,0,0,0.45); z-index:1000; display:flex; align-items:center; justify-content:center; }
+  .modal-box { background:#fff; border-radius:12px; padding:24px 28px; width:680px; max-width:95vw; max-height:90vh; overflow-y:auto; box-shadow:0 20px 60px rgba(0,0,0,0.3); }
+
+  /* Job checkboxes */
+  .job-check-row { display:flex; align-items:center; gap:8px; padding:4px 6px; border-radius:4px; }
+  .job-check-row:hover { background:#EDF2F7; }
+  .job-check-row label { font-size:0.8rem; cursor:pointer; flex:1; }
+  .job-check-row .job-tag { font-size:0.7rem; padding:1px 6px; border-radius:8px; background:#E2E8F0; color:#4A5568; }
+
+  /* Date filter bar */
+  .date-filter-bar { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .filter-label { font-size:0.76rem; color:#718096; font-weight:500; }
+  .filter-date {
+    font-size:0.78rem; padding:4px 8px; border:1px solid #E2E8F0; border-radius:4px;
+    background:#FAFAFA; color:#2D3748; max-width:140px;
+  }
+  .filter-date:focus { border-color:#D30E8C; outline:none; box-shadow:0 0 0 2px rgba(211,14,140,0.15); }
+  .btn-clear {
+    border:1px solid #E2E8F0; background:#fff; cursor:pointer; padding:3px 6px;
+    border-radius:4px; color:#A0AEC0; display:inline-flex; align-items:center;
+  }
+  .btn-clear:hover { background:#FEE2E2; color:#E74C3C; border-color:#FCA5A5; }
+
+  /* Log detail */
+  .row-error { background:#FFF5F5; }
+  .row-error:hover { background:#FEE2E2 !important; }
+  .log-btn-error { animation: pulse-error 2s infinite; }
+  @keyframes pulse-error { 0%,100%{ opacity:1; } 50%{ opacity:0.5; } }
+  .log-detail-grid { display:grid; grid-template-columns:140px 1fr; gap:6px 12px; margin-bottom:14px; }
+  .log-detail-grid .log-lbl { font-weight:600; color:#4A5568; font-size:0.78rem; text-transform:uppercase; letter-spacing:0.3px; }
+  .log-detail-grid .log-val { color:#2D3748; font-size:0.84rem; word-break:break-word; }
+  .log-error-box { background:#FEF2F2; border:1px solid #FECACA; border-radius:8px; padding:12px 16px; margin-top:10px; }
+  .log-error-box pre { margin:0; white-space:pre-wrap; word-break:break-word; font-size:0.8rem; color:#991B1B; font-family:monospace; }
+  .log-success-box { background:#F0FDF4; border:1px solid #BBF7D0; border-radius:8px; padding:12px 16px; margin-top:10px; }
+  .log-success-box pre { margin:0; font-size:0.8rem; color:#166534; }
+</style>
+
+<script>
+const API = '/api/scheduler';
+const CID = 'default';
+
+let schedules = [];
+let allHistory = [];
+let availableJobs = [];
+let editingId = null;
+
+/* ═══════ Init ═══════ */
+document.addEventListener('DOMContentLoaded', loadAll);
+
+async function loadAll() {
+  await Promise.all([loadSchedules(), loadAvailableJobs(), loadHistory()]);
+  updateKPIs();
+}
+
+/* ═══════ Load schedules ═══════ */
+async function loadSchedules() {
+  try {
+    let url = `${API}/${CID}/schedules`;
+    const params = new URLSearchParams();
+    const fd = document.getElementById('schedFromDate').value;
+    const td = document.getElementById('schedToDate').value;
+    if (fd) params.set('from_date', fd);
+    if (td) params.set('to_date', td);
+    if (params.toString()) url += '?' + params.toString();
+    const r = await fetch(url);
+    schedules = r.ok ? await r.json() : [];
+  } catch { schedules = []; }
+  renderSchedules();
+}
+
+function renderSchedules() {
+  const tbody = document.getElementById('schedulesBody');
+  const noMsg = document.getElementById('noSchedulesMsg');
+  const cnt   = document.getElementById('schedCount');
+  if (!schedules.length) { tbody.innerHTML = ''; noMsg.style.display = ''; cnt.textContent = ''; return; }
+  noMsg.style.display = 'none';
+  cnt.textContent = `${schedules.length} schedule(s)`;
+
+  // Update filter dropdown
+  const flt = document.getElementById('historyFilter');
+  const prev = flt.value;
+  flt.innerHTML = '<option value="all">All Schedules</option>' +
+    schedules.map(s => `<option value="${s.schedule_id}">${esc(s.name)}</option>`).join('');
+  flt.value = prev;
+
+  tbody.innerHTML = schedules.map(s => {
+    const statusCls = `badge-${s.status}`;
+    const jobCount = s.job_ids && s.job_ids.length ? s.job_ids.length : 'All';
+    const lastRun = s.last_run_at ? fmtDt(s.last_run_at) : '—';
+    const nextRun = s.next_run_at ? fmtDt(s.next_run_at) : '—';
+    const isPaused = s.status === 'paused';
+
+    // Build expandable job-detail rows
+    const assignedJobs = (s.job_ids || []).map(jid => {
+      const parts = jid.split('.');
+      const schema = parts[0] || '';
+      const table  = parts.slice(1).join('.') || jid;
+      const meta = availableJobs.find(aj => `${aj.source_schema}.${aj.source_table}` === jid);
+      const loadType = meta ? (meta.load_type || 'full') : '—';
+      const isEnabled = meta ? meta.enabled !== false : true;
+      const enabledBadge = isEnabled
+        ? '<span class="badge badge-active" style="font-size:0.68rem;">Enabled</span>'
+        : '<span class="badge badge-disabled" style="font-size:0.68rem;">Disabled</span>';
+      const metaIdx = meta ? availableJobs.indexOf(meta) : -1;
+      const toggleTitle = isEnabled ? 'Pause Job' : 'Enable Job';
+      const toggleIcon  = isEnabled ? 'pause_circle' : 'play_circle';
+      const toggleColor = isEnabled ? '#F39C12' : '#2ECC71';
+      return `<tr class="sched-job-row sched-jobs-${s.schedule_id}" style="display:none; background:#F7FAFC;">
+        <td style="padding-left:28px; font-size:0.78rem; color:#4A5568;">
+          <span class="material-icons-outlined" style="font-size:13px; vertical-align:middle; color:#A0AEC0;">subdirectory_arrow_right</span>
+          <strong>${esc(schema)}</strong>.<span>${esc(table)}</span>
+        </td>
+        <td style="font-size:0.76rem; color:#718096;">${loadType}</td>
+        <td colspan="2">${enabledBadge}</td>
+        <td colspan="4" style="font-size:0.76rem; color:#718096;">${meta ? (meta.incremental_column || '—') : '—'}</td>
+        <td colspan="2"></td>
+        <td style="text-align:center; white-space:nowrap;">
+          ${metaIdx >= 0 ? `
+          <button class="act-btn" title="Edit Job" onclick="openJobEdit(${metaIdx})"><span class="material-icons-outlined" style="font-size:15px;color:#718096;">edit</span></button>
+          <button class="act-btn" title="${toggleTitle}" onclick="toggleJobEnabled(${metaIdx})"><span class="material-icons-outlined" style="font-size:15px;color:${toggleColor};">${toggleIcon}</span></button>
+          <button class="act-btn" title="Remove from Schedule" onclick="removeJobFromSched('${s.schedule_id}','${esc(jid)}')"><span class="material-icons-outlined" style="font-size:15px;color:#E74C3C;">link_off</span></button>
+          ` : `<span style="font-size:0.72rem;color:#A0AEC0;">N/A</span>`}
+        </td>
+      </tr>`;
+    }).join('');
+
+    return `<tr class="sched-main-row">
+      <td><strong>${esc(s.name)}</strong><br><span style="font-size:0.72rem;color:#A0AEC0;">${esc(s.description||'')}</span></td>
+      <td>${fmtFreq(s.frequency)}${s.cron_expression ? '<br><code style="font-size:0.7rem;">'+esc(s.cron_expression)+'</code>' : ''}</td>
+      <td>${esc(s.preferred_time)}</td>
+      <td><span class="badge ${statusCls}">${s.status}</span></td>
+      <td style="text-align:center;">
+        <a href="javascript:void(0)" onclick="toggleSchedJobs('${s.schedule_id}')" class="sched-job-toggle" title="Click to expand/collapse jobs" style="color:#D30E8C; font-weight:600; text-decoration:none;">
+          ${jobCount}
+          <span class="material-icons-outlined sched-arrow-${s.schedule_id}" style="font-size:14px; vertical-align:middle; transition:transform 0.2s;">expand_more</span>
+        </a>
+      </td>
+      <td style="text-align:center;">${s.total_runs}</td>
+      <td style="text-align:center; color:#2ECC71; font-weight:600;">${s.total_successes}</td>
+      <td style="text-align:center; color:#E74C3C; font-weight:600;">${s.total_failures}</td>
+      <td style="font-size:0.76rem;">${lastRun}</td>
+      <td style="font-size:0.76rem;">${nextRun}</td>
+      <td style="font-size:0.76rem;">${s.created_at ? fmtDt(s.created_at) : '—'}</td>
+      <td style="text-align:center; white-space:nowrap;">
+        <button class="act-btn" title="Run Now" onclick="triggerNow('${s.schedule_id}')"><span class="material-icons-outlined" style="font-size:16px;color:#D30E8C;">play_arrow</span></button>
+        <button class="act-btn" title="${isPaused?'Resume':'Pause'}" onclick="${isPaused?`resumeSched('${s.schedule_id}')`:`pauseSched('${s.schedule_id}')`}"><span class="material-icons-outlined" style="font-size:16px;color:#F39C12;">${isPaused?'play_circle':'pause_circle'}</span></button>
+        <button class="act-btn" title="Edit" onclick="openEditModal('${s.schedule_id}')"><span class="material-icons-outlined" style="font-size:16px;color:#718096;">edit</span></button>
+        <button class="act-btn" title="Delete" onclick="deleteSched('${s.schedule_id}')"><span class="material-icons-outlined" style="font-size:16px;color:#E74C3C;">delete</span></button>
+      </td>
+    </tr>
+    ${assignedJobs}`;
+  }).join('');
+}
+
+/* ═══════ Load available jobs for dropdown ═══════ */
+async function loadAvailableJobs() {
+  try {
+    const r = await fetch(`${API}/${CID}/available-jobs`);
+    availableJobs = r.ok ? await r.json() : [];
+  } catch { availableJobs = []; }
+}
+
+function renderJobCheckboxes(selected = []) {
+  const box = document.getElementById('jobCheckboxes');
+  if (!availableJobs.length) {
+    box.innerHTML = '<p style="color:#A0AEC0; font-size:0.8rem; margin:4px;">No table jobs found in metadata. Configure jobs in <a href="/job-configuration" style="color:#D30E8C;">Job Configuration</a> first.</p>';
+    return;
+  }
+  const sel = new Set(selected);
+  box.innerHTML = availableJobs.map(j => {
+    const jid = `${j.source_schema}.${j.source_table}`;
+    const chk = sel.has(jid) ? 'checked' : '';
+    return `<div class="job-check-row">
+      <input type="checkbox" class="jobChk" value="${esc(jid)}" ${chk}>
+      <label>${esc(j.source_schema)}.${esc(j.source_table)}</label>
+      <span class="job-tag">${j.load_type || 'full'}</span>
+      <span class="job-tag">${j.enabled ? '✓ enabled' : '✗ disabled'}</span>
+    </div>`;
+  }).join('');
+}
+
+/* ═══════ Load history ═══════ */
+async function loadHistory() {
+  // Gather from in-memory schedules
+  allHistory = [];
+  schedules.forEach(s => {
+    (s.history || []).forEach(h => {
+      h._schedName = s.name;
+      allHistory.push(h);
+    });
+  });
+  // Also try Snowflake history (with date filters)
+  try {
+    let url = `${API}/${CID}/history`;
+    const params = new URLSearchParams();
+    const fd = document.getElementById('histFromDate').value;
+    const td = document.getElementById('histToDate').value;
+    if (fd) params.set('from_date', fd);
+    if (td) params.set('to_date', td);
+    if (params.toString()) url += '?' + params.toString();
+    const r = await fetch(url);
+    if (r.ok) {
+      const sfHist = await r.json();
+      const existing = new Set(allHistory.map(h => h.history_id));
+      sfHist.forEach(h => {
+        if (!existing.has(h.history_id)) {
+          h._schedName = schedules.find(s => s.schedule_id === h.schedule_id)?.name || h.schedule_id;
+          allHistory.push(h);
+        }
+      });
+    }
+  } catch {}
+  // Sort by triggered_at desc
+  allHistory.sort((a, b) => (b.triggered_at || '') > (a.triggered_at || '') ? 1 : -1);
+  renderHistory();
+}
+
+function renderHistory() {
+  const tbody = document.getElementById('historyBody');
+  const noMsg = document.getElementById('noHistoryMsg');
+  const cnt   = document.getElementById('histCount');
+
+  const schedFilter = document.getElementById('historyFilter').value;
+  const outFilter   = document.getElementById('outcomeFilter').value;
+
+  let filtered = allHistory;
+  if (schedFilter !== 'all') filtered = filtered.filter(h => h.schedule_id === schedFilter);
+  if (outFilter !== 'all') filtered = filtered.filter(h => h.outcome === outFilter);
+
+  _filteredHistory = filtered; // save for log detail modal
+  if (!filtered.length) { tbody.innerHTML = ''; noMsg.style.display = ''; cnt.textContent = ''; return; }
+  noMsg.style.display = 'none';
+  cnt.textContent = `${filtered.length} run(s)`;
+
+  tbody.innerHTML = filtered.slice(0, 100).map((h, idx) => {
+    const outCls = `out-${h.outcome || 'pending'}`;
+    const hasError = h.error_summary && h.error_summary !== '—';
+    const logIcon = hasError
+      ? `<button class="act-btn log-btn-error" title="View error log" onclick="showLogDetail(${idx})"><span class="material-icons-outlined" style="font-size:16px;color:#E74C3C;">report_problem</span></button>`
+      : (h.outcome === 'success'
+        ? `<button class="act-btn" title="View run log" onclick="showLogDetail(${idx})"><span class="material-icons-outlined" style="font-size:16px;color:#2ECC71;">check_circle</span></button>`
+        : `<button class="act-btn" title="View run log" onclick="showLogDetail(${idx})"><span class="material-icons-outlined" style="font-size:16px;color:#A0AEC0;">info</span></button>`);
+    return `<tr class="${hasError ? 'row-error' : ''}">
+      <td><strong>${esc(h._schedName || h.schedule_id)}</strong></td>
+      <td><span class="badge ${outCls}">${h.outcome || 'pending'}</span></td>
+      <td style="font-size:0.76rem;">${fmtDt(h.triggered_at)}</td>
+      <td style="font-size:0.76rem;">${fmtDt(h.started_at)}</td>
+      <td style="font-size:0.76rem;">${fmtDt(h.completed_at)}</td>
+      <td>${h.elapsed_seconds ? h.elapsed_seconds.toFixed(1) + 's' : '—'}</td>
+      <td>${h.migrated_rows || 0} / ${h.total_rows || 0}</td>
+      <td style="color:#2ECC71; font-weight:600;">${h.jobs_succeeded || 0}</td>
+      <td style="color:#E74C3C; font-weight:600;">${h.jobs_failed || 0}</td>
+      <td style="font-size:0.72rem; color:#A0AEC0;">${h.run_id ? esc(h.run_id.slice(0,12)) + '…' : '—'}</td>
+      <td style="text-align:center;">${logIcon}</td>
+    </tr>`;
+  }).join('');
+}
+
+/* ═══════ KPIs ═══════ */
+function updateKPIs() {
+  document.getElementById('kpiSchedCount').textContent = schedules.length;
+  document.getElementById('kpiActive').textContent = schedules.filter(s => s.status === 'active').length;
+  document.getElementById('kpiPaused').textContent = schedules.filter(s => s.status === 'paused').length;
+  const totR = schedules.reduce((a, s) => a + (s.total_runs || 0), 0);
+  const totS = schedules.reduce((a, s) => a + (s.total_successes || 0), 0);
+  const totF = schedules.reduce((a, s) => a + (s.total_failures || 0), 0);
+  document.getElementById('kpiTotalRuns').textContent = totR;
+  document.getElementById('kpiSuccesses').textContent = totS;
+  document.getElementById('kpiFails').textContent = totF;
+}
+
+/* ═══════ Modal CRUD ═══════ */
+function openCreateModal() {
+  editingId = null;
+  document.getElementById('modalTitle').textContent = 'New Schedule';
+  document.getElementById('modalSaveBtn').textContent = 'Create Schedule';
+  document.getElementById('fName').value = '';
+  document.getElementById('fDesc').value = '';
+  document.getElementById('fFreq').value = 'daily';
+  document.getElementById('fTime').value = '02:00';
+  document.getElementById('fCron').value = '';
+  document.getElementById('fStartDate').value = '';
+  document.getElementById('fEndDate').value = '';
+  document.getElementById('fRetries').value = '0';
+  document.getElementById('fRetryDelay').value = '5';
+  document.getElementById('fEmail').value = '';
+  document.getElementById('fNotifyFail').checked = true;
+  document.getElementById('fNotifyOk').checked = false;
+  document.getElementById('modalStatus').innerHTML = '';
+  onFreqChange();
+  renderJobCheckboxes([]);
+  document.getElementById('schedModal').style.display = 'flex';
+}
+
+function openEditModal(schedId) {
+  const s = schedules.find(x => x.schedule_id === schedId);
+  if (!s) return;
+  editingId = schedId;
+  document.getElementById('modalTitle').textContent = 'Edit Schedule';
+  document.getElementById('modalSaveBtn').textContent = 'Update Schedule';
+  document.getElementById('fName').value = s.name || '';
+  document.getElementById('fDesc').value = s.description || '';
+  document.getElementById('fFreq').value = s.frequency || 'daily';
+  document.getElementById('fTime').value = s.preferred_time || '02:00';
+  document.getElementById('fCron').value = s.cron_expression || '';
+  document.getElementById('fStartDate').value = s.start_date || '';
+  document.getElementById('fEndDate').value = s.end_date || '';
+  document.getElementById('fRetries').value = s.max_retries || 0;
+  document.getElementById('fRetryDelay').value = s.retry_delay_minutes || 5;
+  document.getElementById('fEmail').value = s.notification_email || '';
+  document.getElementById('fNotifyFail').checked = s.notify_on_failure !== false;
+  document.getElementById('fNotifyOk').checked = !!s.notify_on_success;
+  document.getElementById('modalStatus').innerHTML = '';
+  onFreqChange();
+  renderJobCheckboxes(s.job_ids || []);
+  document.getElementById('schedModal').style.display = 'flex';
+}
+
+function closeModal() {
+  document.getElementById('schedModal').style.display = 'none';
+  editingId = null;
+}
+
+function onFreqChange() {
+  const v = document.getElementById('fFreq').value;
+  document.getElementById('cronGroup').style.display = (v === 'cron') ? '' : 'none';
+}
+
+async function saveSchedule() {
+  const name = document.getElementById('fName').value.trim();
+  if (!name) {
+    document.getElementById('modalStatus').innerHTML = '<div class="alert alert-error">Schedule name is required.</div>';
+    return;
+  }
+
+  const selectedJobs = [...document.querySelectorAll('.jobChk:checked')].map(c => c.value);
+
+  const body = {
+    name,
+    description: document.getElementById('fDesc').value.trim(),
+    job_ids: selectedJobs,
+    frequency: document.getElementById('fFreq').value,
+    cron_expression: document.getElementById('fCron').value.trim() || null,
+    preferred_time: document.getElementById('fTime').value || '02:00',
+    start_date: document.getElementById('fStartDate').value || null,
+    end_date: document.getElementById('fEndDate').value || null,
+    max_retries: parseInt(document.getElementById('fRetries').value) || 0,
+    retry_delay_minutes: parseInt(document.getElementById('fRetryDelay').value) || 5,
+    notify_on_failure: document.getElementById('fNotifyFail').checked,
+    notify_on_success: document.getElementById('fNotifyOk').checked,
+    notification_email: document.getElementById('fEmail').value.trim() || null,
+  };
+
+  const st = document.getElementById('modalStatus');
+  st.innerHTML = '<div class="alert alert-info">Saving…</div>';
+
+  try {
+    let r;
+    if (editingId) {
+      r = await fetch(`${API}/${CID}/schedules/${editingId}`, {
+        method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+      });
+    } else {
+      r = await fetch(`${API}/${CID}/schedules`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+      });
+    }
+    if (r.ok) {
+      closeModal();
+      await loadAll();
+    } else {
+      const err = await r.json().catch(() => ({}));
+      st.innerHTML = '<div class="alert alert-error">' + parseError(err) + '</div>';
+    }
+  } catch (e) {
+    st.innerHTML = '<div class="alert alert-error">Network error</div>';
+  }
+}
+
+/* ═══════ Actions ═══════ */
+async function triggerNow(schedId) {
+  const gs = document.getElementById('globalStatus');
+  gs.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Triggering…</span>';
+  try {
+    const r = await fetch(`${API}/${CID}/schedules/${schedId}/trigger`, {method:'POST'});
+    if (r.ok) {
+      gs.innerHTML = '<span style="color:#2ECC71">&#10003; Triggered successfully</span>';
+      setTimeout(() => { gs.textContent = ''; }, 4000);
+    } else {
+      gs.innerHTML = '<span style="color:#E74C3C">Failed to trigger</span>';
+    }
+  } catch { gs.innerHTML = '<span style="color:#E74C3C">Network error</span>'; }
+  await loadAll();
+}
+
+async function pauseSched(schedId) {
+  await fetch(`${API}/${CID}/schedules/${schedId}/pause`, {method:'POST'});
+  await loadAll();
+}
+
+async function resumeSched(schedId) {
+  await fetch(`${API}/${CID}/schedules/${schedId}/resume`, {method:'POST'});
+  await loadAll();
+}
+
+async function deleteSched(schedId) {
+  if (!confirm('Delete this schedule? This cannot be undone.')) return;
+  await fetch(`${API}/${CID}/schedules/${schedId}`, {method:'DELETE'});
+  await loadAll();
+}
+
+/* ═══════ Expand / Collapse Scheduled Jobs ═══════ */
+function toggleSchedJobs(schedId) {
+  const rows = document.querySelectorAll(`.sched-jobs-${schedId}`);
+  const arrow = document.querySelector(`.sched-arrow-${schedId}`);
+  const isHidden = rows.length && rows[0].style.display === 'none';
+  rows.forEach(r => r.style.display = isHidden ? '' : 'none');
+  if (arrow) arrow.style.transform = isHidden ? 'rotate(180deg)' : '';
+}
+
+async function removeJobFromSched(schedId, jobId) {
+  if (!confirm(`Remove "${jobId}" from this schedule?`)) return;
+  const s = schedules.find(x => x.schedule_id === schedId);
+  if (!s) return;
+  const gs = document.getElementById('globalStatus');
+  gs.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Removing…</span>';
+
+  const updatedJobs = (s.job_ids || []).filter(j => j !== jobId);
+  const body = { job_ids: updatedJobs };
+
+  try {
+    const r = await fetch(`${API}/${CID}/schedules/${schedId}`, {
+      method: 'PUT',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(body)
+    });
+    if (r.ok) {
+      gs.innerHTML = '<span style="color:#2ECC71">&#10003; Job removed from schedule</span>';
+      setTimeout(() => gs.textContent = '', 3000);
+      await loadAll();
+    } else {
+      gs.innerHTML = '<span style="color:#E74C3C">Failed to update schedule</span>';
+    }
+  } catch (e) {
+    gs.innerHTML = '<span style="color:#E74C3C">Network error</span>';
+  }
+}
+
+/* ═══════ Log Detail Modal ═══════ */
+let _filteredHistory = []; // track filtered set for log detail lookup
+
+function showLogDetail(idx) {
+  const h = _filteredHistory[idx];
+  if (!h) return;
+  const outCls = `out-${h.outcome || 'pending'}`;
+  const hasError = h.error_summary && h.error_summary !== '—' && h.error_summary.length > 0;
+  const isSuccess = h.outcome === 'success';
+
+  let errorBox = '';
+  if (hasError) {
+    errorBox = `
+      <div class="log-error-box">
+        <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
+          <span class="material-icons-outlined" style="font-size:18px;color:#DC2626;">error</span>
+          <strong style="color:#DC2626;font-size:0.84rem;">Error Details</strong>
+        </div>
+        <pre>${esc(h.error_summary)}</pre>
+      </div>`;
+  } else if (isSuccess) {
+    errorBox = `
+      <div class="log-success-box">
+        <div style="display:flex;align-items:center;gap:6px;margin-bottom:6px;">
+          <span class="material-icons-outlined" style="font-size:18px;color:#16A34A;">check_circle</span>
+          <strong style="color:#16A34A;font-size:0.84rem;">Run completed successfully</strong>
+        </div>
+        <pre>All jobs executed without errors.</pre>
+      </div>`;
+  } else {
+    errorBox = `
+      <div style="background:#F7FAFC;border:1px solid #E2E8F0;border-radius:8px;padding:12px 16px;margin-top:10px;">
+        <pre style="margin:0;font-size:0.8rem;color:#718096;">No error details recorded for this run.</pre>
+      </div>`;
+  }
+
+  document.getElementById('logModalBody').innerHTML = `
+    <div class="log-detail-grid">
+      <span class="log-lbl">Schedule</span>
+      <span class="log-val"><strong>${esc(h._schedName || h.schedule_id)}</strong></span>
+
+      <span class="log-lbl">Outcome</span>
+      <span class="log-val"><span class="badge ${outCls}" style="font-size:0.76rem;">${h.outcome || 'pending'}</span></span>
+
+      <span class="log-lbl">History ID</span>
+      <span class="log-val" style="font-family:monospace;font-size:0.78rem;color:#718096;">${esc(h.history_id || '—')}</span>
+
+      <span class="log-lbl">Run ID</span>
+      <span class="log-val" style="font-family:monospace;font-size:0.78rem;color:#718096;">${esc(h.run_id || '—')}</span>
+
+      <span class="log-lbl">Schedule ID</span>
+      <span class="log-val" style="font-family:monospace;font-size:0.78rem;color:#718096;">${esc(h.schedule_id || '—')}</span>
+
+      <span class="log-lbl">Triggered At</span>
+      <span class="log-val">${fmtDtFull(h.triggered_at)}</span>
+
+      <span class="log-lbl">Started At</span>
+      <span class="log-val">${fmtDtFull(h.started_at)}</span>
+
+      <span class="log-lbl">Completed At</span>
+      <span class="log-val">${fmtDtFull(h.completed_at)}</span>
+
+      <span class="log-lbl">Duration</span>
+      <span class="log-val">${h.elapsed_seconds ? h.elapsed_seconds.toFixed(1) + ' seconds' : '—'}</span>
+
+      <span class="log-lbl">Total Rows</span>
+      <span class="log-val">${h.total_rows || 0}</span>
+
+      <span class="log-lbl">Migrated Rows</span>
+      <span class="log-val">${h.migrated_rows || 0}</span>
+
+      <span class="log-lbl">Jobs Succeeded</span>
+      <span class="log-val" style="color:#2ECC71;font-weight:600;">${h.jobs_succeeded || 0}</span>
+
+      <span class="log-lbl">Jobs Failed</span>
+      <span class="log-val" style="color:#E74C3C;font-weight:600;">${h.jobs_failed || 0}</span>
+
+      <span class="log-lbl">Jobs Total</span>
+      <span class="log-val">${h.jobs_total || 0}</span>
+    </div>
+    ${errorBox}
+  `;
+  document.getElementById('logModal').style.display = 'flex';
+}
+
+function closeLogModal() {
+  document.getElementById('logModal').style.display = 'none';
+}
+
+/* ═══════ Date filter helpers ═══════ */
+function clearSchedDates() {
+  document.getElementById('schedFromDate').value = '';
+  document.getElementById('schedToDate').value = '';
+  loadSchedules();
+}
+function clearHistDates() {
+  document.getElementById('histFromDate').value = '';
+  document.getElementById('histToDate').value = '';
+  loadHistory();
+}
+
+/* ═══════ Helpers ═══════ */
+function esc(s) { const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+function parseError(err) {
+  if (typeof err === 'string') return err;
+  if (err && err.detail) {
+    if (typeof err.detail === 'string') return err.detail;
+    if (Array.isArray(err.detail)) return err.detail.map(e => (e.loc?e.loc.join('.')+': ':'') + (e.msg||'')).join('; ');
+  }
+  return JSON.stringify(err);
+}
+function fmtDt(v) {
+  if (!v) return '—';
+  try {
+    const d = new Date(v);
+    return d.toLocaleString('en-US', {month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+  } catch { return String(v); }
+}
+const _freqLabels = {
+  once:'Once', every_5_min:'Every 5 min', every_15_min:'Every 15 min', every_30_min:'Every 30 min',
+  hourly:'Hourly', every_6_hours:'Every 6h', every_12_hours:'Every 12h',
+  daily:'Daily', weekly:'Weekly', monthly:'Monthly', cron:'Cron'
+};
+function fmtFreq(f) { return _freqLabels[f] || f; }
+function fmtDtFull(v) {
+  if (!v) return '—';
+  try {
+    const d = new Date(v);
+    return d.toLocaleString('en-US', {year:'numeric',month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false});
+  } catch { return String(v); }
+}
+</script>
+{% endif %}
+{% endblock %}

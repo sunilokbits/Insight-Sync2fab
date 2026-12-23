@@ -1,0 +1,738 @@
+{% extends "layout.html" %}
+
+{% block content %}
+<div class="cart-header">
+  <h1>
+    <span class="step-num" style="background:#8E44AD;">?</span>
+    Help &amp; Documentation
+  </h1>
+  <p>Interactive guide to every tool in the Migration Studio — click any card to explore features, workflows &amp; tips</p>
+</div>
+
+<!-- ═══════ Project Overview Sections ═══════ -->
+<div style="display:grid; grid-template-columns:1fr 1fr; gap:20px; margin-bottom:28px;">
+
+  <!-- Objective -->
+  <div class="card" style="border-left:4px solid #2ECC71; background:linear-gradient(135deg,#F0FFF4 0%,#FFFFFF 100%); padding:22px 24px;">
+    <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px;">
+      <div style="width:40px; height:40px; border-radius:10px; background:#2ECC71; display:flex; align-items:center; justify-content:center;">
+        <span class="material-icons-outlined" style="color:#fff; font-size:22px;">flag</span>
+      </div>
+      <h3 style="margin:0; font-size:1.05rem; color:#1A202C;">Objective</h3>
+    </div>
+    <p style="font-size:0.84rem; color:#4A5568; line-height:1.7; margin:0;">
+      Deliver a <strong>fully automated, metadata-driven migration platform</strong> that accelerates SQL Server / Azure SQL / MySQL / Snowflake / Azure Synapse Analytics workloads into <strong>Snowflake</strong> or a <strong>Microsoft Fabric</strong> Lakehouse — reducing manual effort by <strong>90%</strong>, ensuring data integrity across the RAW → BRONZE → SILVER (Snowflake path) or Bronze → Silver → Gold medallion (Fabric paths) layers, and providing complete auditability through built-in monitoring and reporting.
+    </p>
+  </div>
+
+  <!-- Problem Statement -->
+  <div class="card" style="border-left:4px solid #E74C3C; background:linear-gradient(135deg,#FFF5F5 0%,#FFFFFF 100%); padding:22px 24px;">
+    <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px;">
+      <div style="width:40px; height:40px; border-radius:10px; background:#E74C3C; display:flex; align-items:center; justify-content:center;">
+        <span class="material-icons-outlined" style="color:#fff; font-size:22px;">report_problem</span>
+      </div>
+      <h3 style="margin:0; font-size:1.05rem; color:#1A202C;">Problem Statement</h3>
+    </div>
+    <p style="font-size:0.84rem; color:#4A5568; line-height:1.7; margin:0;">
+      Organizations migrating on-premise or cloud data warehouses to Snowflake <strong>or</strong> Microsoft Fabric face <strong>manual DDL rewrites, schema incompatibilities, data loss risks, zero visibility into progress</strong>, and no standardized pipeline. Existing ETL tools require expensive licensing and lack native integration for incremental loads, watermarking, and multi-layer (medallion) architecture across multiple source/destination combinations.
+    </p>
+  </div>
+
+  <!-- Solution Approach -->
+  <div class="card" style="border-left:4px solid #4F93D9; background:linear-gradient(135deg,#FDF2F8 0%,#FFFFFF 100%); padding:22px 24px;">
+    <div style="display:flex; align-items:center; gap:10px; margin-bottom:10px;">
+      <div style="width:40px; height:40px; border-radius:10px; background:#4F93D9; display:flex; align-items:center; justify-content:center;">
+        <span class="material-icons-outlined" style="color:#fff; font-size:22px;">lightbulb</span>
+      </div>
+      <h3 style="margin:0; font-size:1.05rem; color:#1A202C;">Solution Approach</h3>
+    </div>
+    <p style="font-size:0.84rem; color:#4A5568; line-height:1.7; margin:0;">
+      A <strong>web-based Migration Studio</strong> built on FastAPI + Jinja2, deployed as a Docker container on Azure. A central <strong>Migration Path registry</strong> (Source System × Destination System) dynamically drives which nav pages, connection forms, and features appear — supporting <strong>4 migration paths</strong> today (SQL → Snowflake, Snowflake → Fabric, Azure Synapse → Fabric, SQL Server/Azure SQL → Fabric) through one unified UI, with per-table metadata driving assessment, conversion, scheduling, data movement, validation, and Gold-layer modeling.
+    </p>
+  </div>
+
+  <!-- Tools & Technology -->
+  <div class="card" style="border-left:4px solid #8E44AD; background:linear-gradient(135deg,#FAF5FF 0%,#FFFFFF 100%); padding:22px 24px;">
+    <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+      <div style="width:40px; height:40px; border-radius:10px; background:#8E44AD; display:flex; align-items:center; justify-content:center;">
+        <span class="material-icons-outlined" style="color:#fff; font-size:22px;">build</span>
+      </div>
+      <h3 style="margin:0; font-size:1.05rem; color:#1A202C;">Tools &amp; Technology</h3>
+    </div>
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
+      <div style="display:flex; align-items:center; gap:8px; padding:6px 10px; background:#F8F9FA; border-radius:8px;">
+        <span style="font-size:0.7rem; font-weight:700; color:#fff; background:#4F93D9; padding:2px 6px; border-radius:4px;">BE</span>
+        <span style="font-size:0.78rem; color:#4A5568;"><strong>Python</strong> · FastAPI · Uvicorn</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px; padding:6px 10px; background:#F8F9FA; border-radius:8px;">
+        <span style="font-size:0.7rem; font-weight:700; color:#fff; background:#E74C3C; padding:2px 6px; border-radius:4px;">FE</span>
+        <span style="font-size:0.78rem; color:#4A5568;"><strong>Jinja2</strong> · Chart.js · HTML/CSS</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px; padding:6px 10px; background:#F8F9FA; border-radius:8px;">
+        <span style="font-size:0.7rem; font-weight:700; color:#fff; background:#D30E8C; padding:2px 6px; border-radius:4px;">DB</span>
+        <span style="font-size:0.78rem; color:#4A5568;"><strong>Snowflake</strong> · SQL Server/Azure SQL · Azure Synapse · PyODBC</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px; padding:6px 10px; background:#F8F9FA; border-radius:8px;">
+        <span style="font-size:0.7rem; font-weight:700; color:#fff; background:#582873; padding:2px 6px; border-radius:4px;">FB</span>
+        <span style="font-size:0.78rem; color:#4A5568;"><strong>Microsoft Fabric</strong> · OneLake · Delta Lake</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px; padding:6px 10px; background:#F8F9FA; border-radius:8px;">
+        <span style="font-size:0.7rem; font-weight:700; color:#fff; background:#2ECC71; padding:2px 6px; border-radius:4px;">DP</span>
+        <span style="font-size:0.78rem; color:#4A5568;"><strong>Docker</strong> · Azure ACR · App Service</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px; padding:6px 10px; background:#F8F9FA; border-radius:8px;">
+        <span style="font-size:0.7rem; font-weight:700; color:#fff; background:#F39C12; padding:2px 6px; border-radius:4px;">EG</span>
+        <span style="font-size:0.78rem; color:#4A5568;"><strong>Pandas</strong> · PyArrow · PySpark</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px; padding:6px 10px; background:#F8F9FA; border-radius:8px;">
+        <span style="font-size:0.7rem; font-weight:700; color:#fff; background:#8E44AD; padding:2px 6px; border-radius:4px;">CI</span>
+        <span style="font-size:0.78rem; color:#4A5568;"><strong>Azure CLI</strong> · ACR Build · Git</span>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ═══════ Migration Paths + Migration Assistant ═══════ -->
+<div style="display:grid; grid-template-columns:1.3fr 1fr; gap:20px; margin-bottom:28px;">
+
+  <!-- Migration Paths -->
+  <div class="card" style="border-left:4px solid #582873; background:linear-gradient(135deg,#FDF2F8 0%,#FFFFFF 100%); padding:22px 24px;">
+    <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+      <div style="width:40px; height:40px; border-radius:10px; background:#582873; display:flex; align-items:center; justify-content:center;">
+        <span class="material-icons-outlined" style="color:#fff; font-size:22px;">route</span>
+      </div>
+      <h3 style="margin:0; font-size:1.05rem; color:#1A202C;">Migration Paths</h3>
+    </div>
+    <p style="font-size:0.84rem; color:#4A5568; line-height:1.6; margin:0 0 12px 0;">
+      Pick your Source System and Destination System on the <strong>Settings</strong> page — the active path drives which nav pages, connection forms, and features appear everywhere else in the app. Four paths are supported today:
+    </p>
+    <div style="display:flex; flex-direction:column; gap:8px;">
+      <div style="display:flex; align-items:center; gap:8px; padding:8px 12px; background:#F8F9FA; border-radius:8px; font-size:0.8rem;">
+        <span class="material-icons-outlined" style="font-size:16px; color:#4F93D9;">storage</span>
+        SQL Server / Azure SQL / MySQL <span class="material-icons-outlined" style="font-size:14px;">arrow_forward</span> <strong>Snowflake</strong>
+        <span style="margin-left:auto; font-size:0.7rem; color:#94A3B8;">default</span>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px; padding:8px 12px; background:#F8F9FA; border-radius:8px; font-size:0.8rem;">
+        <span class="material-icons-outlined" style="font-size:16px; color:#D30E8C;">ac_unit</span>
+        Snowflake <span class="material-icons-outlined" style="font-size:14px;">arrow_forward</span> <strong>Microsoft Fabric</strong>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px; padding:8px 12px; background:#F8F9FA; border-radius:8px; font-size:0.8rem;">
+        <span class="material-icons-outlined" style="font-size:16px; color:#0078D4;">hub</span>
+        Azure Synapse Analytics <span class="material-icons-outlined" style="font-size:14px;">arrow_forward</span> <strong>Microsoft Fabric</strong>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px; padding:8px 12px; background:#F8F9FA; border-radius:8px; font-size:0.8rem;">
+        <span class="material-icons-outlined" style="font-size:16px; color:#E67E22;">storage</span>
+        SQL Server / Azure SQL <span class="material-icons-outlined" style="font-size:14px;">arrow_forward</span> <strong>Microsoft Fabric</strong>
+      </div>
+    </div>
+    <p style="font-size:0.78rem; color:#718096; margin:12px 0 0 0;">
+      Fabric-destination paths add medallion <strong>Layer Mapping</strong> (Bronze/Silver/Gold), a <strong>Control Lakehouse</strong> (LH_Control) for operational metadata, and a <strong>Clean All Data</strong> danger-zone reset.
+    </p>
+  </div>
+
+  <!-- Migration Assistant -->
+  <div class="card" style="border-left:4px solid #7C3AED; background:linear-gradient(135deg,#FAF5FF 0%,#FFFFFF 100%); padding:22px 24px;">
+    <div style="display:flex; align-items:center; gap:10px; margin-bottom:12px;">
+      <div style="width:40px; height:40px; border-radius:10px; background:#7C3AED; display:flex; align-items:center; justify-content:center;">
+        <span class="material-icons-outlined" style="color:#fff; font-size:22px;">smart_toy</span>
+      </div>
+      <h3 style="margin:0; font-size:1.05rem; color:#1A202C;">Migration Assistant</h3>
+    </div>
+    <p style="font-size:0.84rem; color:#4A5568; line-height:1.7; margin:0;">
+      A floating chat assistant (bottom-right on every page) answers questions about workflow steps, connections, data types, watermarks, schema mapping, and troubleshooting — with suggested prompts and Markdown-formatted replies. It never echoes back passwords, tokens, or connection strings; it always points you to Settings / Key Vault instead.
+    </p>
+  </div>
+
+</div>
+
+<!-- ═══════ Search & Filter ═══════ -->
+<div style="display:flex; gap:12px; margin-bottom:18px; flex-wrap:wrap; align-items:center;">
+  <div style="position:relative; flex:1; max-width:400px;">
+    <span class="material-icons-outlined" style="position:absolute; left:10px; top:8px; font-size:18px; color:#A0AEC0;">search</span>
+    <input type="text" id="helpSearch" placeholder="Search tools, features, keywords…" oninput="filterTools()"
+      style="width:100%; padding:8px 12px 8px 36px; border:1px solid #E2E8F0; border-radius:8px; font-size:0.85rem;">
+  </div>
+  <div style="display:flex; gap:6px;" id="categoryFilters">
+    <button class="cat-pill active" data-cat="all" onclick="filterCategory('all')">All</button>
+    <button class="cat-pill" data-cat="setup" onclick="filterCategory('setup')">Setup</button>
+    <button class="cat-pill" data-cat="migration" onclick="filterCategory('migration')">Migration</button>
+    <button class="cat-pill" data-cat="operations" onclick="filterCategory('operations')">Operations</button>
+    <button class="cat-pill" data-cat="analytics" onclick="filterCategory('analytics')">Analytics</button>
+  </div>
+</div>
+
+<!-- ═══════ Quick-Start Guide ═══════ -->
+<div class="card" style="background:linear-gradient(135deg,#FCEEF6 0%,#F0F7FF 100%); border-left:4px solid #D30E8C; margin-bottom:22px;">
+  <div style="display:flex; gap:16px; align-items:flex-start;">
+    <span class="material-icons-outlined" style="font-size:36px; color:#D30E8C;">rocket_launch</span>
+    <div>
+      <h3 style="margin:0 0 6px 0; font-size:1.05rem;">Quick-Start Workflow</h3>
+<!-- ═══════ Quick-Start Guide ═══════ -->
+<div class="card" style="background:linear-gradient(135deg,#FCEEF6 0%,#F0F7FF 100%); border-left:4px solid #D30E8C; margin-bottom:22px;">
+  <div style="display:flex; gap:16px; align-items:flex-start;">
+    <span class="material-icons-outlined" style="font-size:36px; color:#D30E8C;">rocket_launch</span>
+    <div>
+      <h3 style="margin:0 0 6px 0; font-size:1.05rem;">Quick-Start Workflow</h3>
+      <div style="display:flex; flex-wrap:wrap; gap:6px; font-size:0.8rem; color:#2D3748;">
+        <span class="flow-step">Dashboard</span>
+        <span class="flow-arrow">→</span>
+        <span class="flow-step">1. Settings</span>
+        <span class="flow-arrow">→</span>
+        <span class="flow-step">2. Assessment</span>
+        <span class="flow-arrow">→</span>
+        <span class="flow-step">3. Job Config</span>
+        <span class="flow-arrow">→</span>
+        <span class="flow-step">4. Scheduler</span>
+        <span class="flow-arrow">→</span>
+        <span class="flow-step">5. Conversion</span>
+        <span class="flow-arrow">→</span>
+        <span class="flow-step">6. Data Movement</span>
+        <span class="flow-arrow">→</span>
+        <span class="flow-step">7. Data Migration</span>
+        <span class="flow-arrow">→</span>
+        <span class="flow-step">8. Validation</span>
+        <span class="flow-arrow">→</span>
+        <span class="flow-step">9. Monitoring</span>
+        <span class="flow-arrow">→</span>
+        <span class="flow-step">10. FinOps</span>
+        <span class="flow-arrow">→</span>
+        <span class="flow-step">11. Reports</span>
+        <span class="flow-arrow">→</span>
+        <span class="flow-step">12. Data Modeling</span>
+      </div>
+      <p style="font-size:0.78rem; color:#718096; margin-top:6px;">Follow this recommended order for a smooth end-to-end migration. Each step builds on the previous one. <strong>FinOps</strong> shows Snowflake credits on the SQL → Snowflake path and Fabric capacity, RBAC and run-cost insights on Fabric paths.</p>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════ Tool Cards Grid ═══════ -->
+<div id="toolsGrid" class="tools-grid"></div>
+
+<!-- ═══════ Detail Drawer ═══════ -->
+<div id="detailDrawer" class="detail-drawer" style="display:none;">
+  <div class="detail-inner">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
+      <div style="display:flex; align-items:center; gap:12px;">
+        <div id="detailIcon" class="detail-icon-box"></div>
+        <div>
+          <h2 id="detailTitle" style="margin:0; font-size:1.2rem;"></h2>
+          <p id="detailSubtitle" style="margin:2px 0 0 0; font-size:0.82rem; color:#718096;"></p>
+        </div>
+      </div>
+      <button class="act-btn" onclick="closeDetail()" style="padding:6px;">
+        <span class="material-icons-outlined" style="font-size:22px; color:#A0AEC0;">close</span>
+      </button>
+    </div>
+
+    <div style="display:flex; gap:8px; margin-bottom:16px;">
+      <a id="detailLink" href="#" class="btn btn-primary" style="font-size:0.82rem; padding:6px 18px;">
+        <span class="material-icons-outlined" style="font-size:15px;">open_in_new</span> Open Tool
+      </a>
+      <span id="detailCategory" class="cat-pill" style="cursor:default;"></span>
+      <span id="detailStep" style="font-size:0.78rem; color:#A0AEC0; display:flex; align-items:center; gap:4px;">
+        <span class="material-icons-outlined" style="font-size:14px;">tag</span> Step <span id="detailStepNum"></span>
+      </span>
+    </div>
+
+    <div id="detailDescription" style="font-size:0.88rem; color:#2D3748; line-height:1.7; margin-bottom:18px;"></div>
+
+    <!-- Features -->
+    <h4 style="margin:0 0 8px 0; font-size:0.9rem; display:flex; align-items:center; gap:6px;">
+      <span class="material-icons-outlined" style="font-size:16px; color:#2ECC71;">check_circle</span> Key Features
+    </h4>
+    <ul id="detailFeatures" style="margin:0 0 18px 0; padding-left:20px; font-size:0.84rem; color:#4A5568; line-height:1.8;"></ul>
+
+    <!-- Tips -->
+    <div id="detailTipsBox" class="card" style="background:#FFFDF0; border:1px solid #F6E05E; padding:14px 18px; margin-bottom:18px;">
+      <h4 style="margin:0 0 6px 0; font-size:0.85rem; color:#92400E; display:flex; align-items:center; gap:6px;">
+        <span class="material-icons-outlined" style="font-size:16px;">tips_and_updates</span> Pro Tips
+      </h4>
+      <ul id="detailTips" style="margin:0; padding-left:18px; font-size:0.82rem; color:#78350F; line-height:1.7;"></ul>
+    </div>
+
+    <!-- Keyboard shortcuts or API endpoints -->
+    <div id="detailApiBox" style="display:none; margin-bottom:18px;">
+      <h4 style="margin:0 0 8px 0; font-size:0.85rem; display:flex; align-items:center; gap:6px;">
+        <span class="material-icons-outlined" style="font-size:16px; color:#D30E8C;">api</span> API Endpoints
+      </h4>
+      <div id="detailApis" style="font-family:monospace; font-size:0.78rem; background:#1A202C; color:#63B3ED; padding:12px 16px; border-radius:8px; line-height:1.8;"></div>
+    </div>
+  </div>
+</div>
+
+<style>
+  .tools-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); gap:18px; }
+  .tool-card {
+    background:#fff; border:1px solid #E2E8F0; border-radius:12px; padding:20px; cursor:pointer;
+    transition:all 0.2s; position:relative; overflow:hidden;
+  }
+  .tool-card:hover { border-color:#D30E8C; box-shadow:0 4px 20px rgba(211,14,140,0.12); transform:translateY(-2px); }
+  .tool-card .tc-icon {
+    width:44px; height:44px; border-radius:10px; display:flex; align-items:center; justify-content:center;
+    font-size:22px; color:#fff; margin-bottom:12px;
+  }
+  .tool-card h3 { font-size:0.95rem; font-weight:600; margin:0 0 4px 0; }
+  .tool-card .tc-desc { font-size:0.8rem; color:#718096; line-height:1.5; margin-bottom:10px; }
+  .tool-card .tc-tags { display:flex; gap:5px; flex-wrap:wrap; }
+  .tool-card .tc-tag { font-size:0.68rem; padding:2px 8px; border-radius:8px; background:#F1F5F9; color:#64748B; }
+  .tool-card .tc-step {
+    position:absolute; top:14px; right:14px; width:26px; height:26px; border-radius:50%;
+    background:#E2E8F0; color:#64748B; font-size:0.72rem; font-weight:700;
+    display:flex; align-items:center; justify-content:center;
+  }
+  .cat-pill {
+    padding:4px 14px; border-radius:16px; font-size:0.78rem; font-weight:600;
+    border:1px solid #E2E8F0; background:#fff; color:#64748B; cursor:pointer; transition:all 0.15s;
+  }
+  .cat-pill:hover { border-color:#D30E8C; color:#D30E8C; }
+  .cat-pill.active { background:#D30E8C; color:#fff; border-color:#D30E8C; }
+  .flow-step { background:#fff; padding:3px 10px; border-radius:6px; border:1px solid #F7CDE5; font-weight:600; color:#B01C87; }
+  .flow-arrow { color:#A0AEC0; font-weight:700; display:flex; align-items:center; }
+  .detail-drawer {
+    position:fixed; top:0; right:0; bottom:0; width:560px; max-width:95vw; background:#fff;
+    box-shadow:-8px 0 40px rgba(0,0,0,0.15); z-index:1001; overflow-y:auto;
+    animation:slideIn 0.25s ease;
+  }
+  @keyframes slideIn { from { transform:translateX(100%); } to { transform:translateX(0); } }
+  .detail-inner { padding:28px; }
+  .detail-icon-box {
+    width:50px; height:50px; border-radius:12px; display:flex; align-items:center; justify-content:center;
+    font-size:26px; color:#fff;
+  }
+  .act-btn { border:none; background:none; cursor:pointer; border-radius:6px; }
+  .act-btn:hover { background:#F1F5F9; }
+</style>
+
+<script>
+const TOOLS = [
+  {
+    id: 'dashboard', step: 0, name: 'Dashboard', icon: 'grid_view', path: '/dashboard',
+    color: '#16A085', category: 'operations',
+    shortDesc: 'Migration Command Center — real-time overview of your entire pipeline, KPIs, and quick actions.',
+    description: 'The Dashboard is the landing page and command center. It shows a visual pipeline journey through every step, live KPI cards (connection status, warehouses/databases or Fabric layer targets), assessment readiness score, migration run counters, and scheduler status — all in one glance. For Fabric-destination paths it reads from LH_Control metadata instead of opening a live source connection, so the dashboard always loads fast even if the source system is slow or unreachable.',
+    features: [
+      'Pipeline Journey timeline showing all 13 steps with progress indicator',
+      'KPI cards: connection status, warehouses/databases (Snowflake path) or layer targets (Fabric path)',
+      'Assessment Readiness card with circular progress ring, tables/views/procedures/functions/issues counts',
+      'Quick Actions grid: Configure, Run Assessment, Start Migration, View Reports, Data Modeling',
+      'Migration Progress card: Total Runs, Completed, Failed, Running, rows migrated',
+      'Scheduler Status card: total schedules, next scheduled run, "Manage" shortcut',
+      'Path-aware: Fabric paths query LH_Control instead of the live source, avoiding slow dashboard loads',
+    ],
+    tips: [
+      'Use the Quick Actions grid to jump straight to any step without using the sidebar',
+      'If a KPI shows "not run", visit Assessment to populate it',
+      'The migration path chip (top of every page) always shows your active Source → Destination',
+    ],
+    apis: ['GET /api/dashboard/{client_id}/summary'],
+    tags: ['Overview', 'KPIs', 'Command Center'],
+  },
+  {
+    id: 'settings', step: 1, name: 'Settings', icon: 'settings', path: '/settings',
+    color: '#D30E8C', category: 'setup',
+    shortDesc: 'Choose your Source/Destination systems, configure connections, Key Vault, layer mapping, and Control Lakehouse.',
+    description: 'Settings is where you pick your Migration Path (Source System × Destination System) and configure every connection it needs. The Source System and Destination System dropdowns dynamically swap in the right connection forms — SQL Server/Azure SQL/MySQL, Snowflake, or Azure Synapse Analytics as source; Snowflake or Microsoft Fabric as destination — with no page reload. Fabric-destination paths add medallion Layer Mapping, a Control Lakehouse (LH_Control) for operational metadata, and a Clean All Data danger zone.',
+    features: [
+      'Migration Path selector: Source System × Destination System dropdowns drive the active path everywhere in the app',
+      'Live "unsupported combination" banner if a chosen source/destination pair has no defined path',
+      'Key Vault Configuration (per-client override): vault name + source/destination secret name overrides — passwords are NEVER stored here, only fetched at Test Connection time',
+      'SQL Server / Azure SQL / MySQL source form: Host, Port, Database, Username, Password, SSL toggle',
+      'Snowflake source form (Snowflake → Fabric path): Account, User, Password, Warehouse, Role, Database',
+      'Azure Synapse Analytics source form (Synapse → Fabric path): SQL Endpoint, Port, Database, Username, Password, Encrypt toggle',
+      'Snowflake destination form (default path): Account, Cloud Provider, Region, Edition, Role + "Deploy Infrastructure" auto-provisioning',
+      'Microsoft Fabric destination form (Fabric paths): Workspace, Item Type (Lakehouse/Warehouse), Target Schema, Entra ID service principal (Tenant/Client ID/Secret), OneLake endpoint',
+      'Layer Mapping card (Fabric paths): assign Bronze/Silver Lakehouses + Gold Warehouse, map source schemas to layers, "Discover from Fabric" auto-populate',
+      'Control Lakehouse card (Fabric paths): "Initialize Control Tables" + "Check Status" for LH_Control metadata tables',
+      'Danger Zone: "Clean All Data (Bronze + Silver + Control)" — wipes migrated data/metadata but keeps Lakehouse items and layer mapping',
+      'Test Source Connection / Test Fabric Connection / Validate Workspace & Permissions buttons with live status feedback',
+    ],
+    tips: [
+      'Always Test both the source and destination connections — Next is disabled until both pass',
+      'Use the Key Vault overrides only if this client needs a non-default vault or non-standard secret names',
+      'On Fabric paths, click "Load DBs" / "Check Status" only when you need them — they open a live connection and are not auto-run on page load',
+      'Use "Clean All Data" only when you intend to re-run a migration from scratch — this cannot be undone',
+    ],
+    apis: [
+      'GET/PUT /api/settings/{client_id}', 'POST /api/settings/{client_id}/deploy',
+      'POST /api/settings/{client_id}/connection-config/source/test', 'POST /api/settings/{client_id}/connection-config/destination/test',
+      'GET/PUT /api/migration-path/{client_id}', 'GET /api/migration-path/registry',
+      'GET/PUT /api/fabric/{client_id}/layers', 'POST /api/fabric/{client_id}/control/init', 'GET /api/fabric/{client_id}/control/status',
+      'POST /api/fabric/{client_id}/clean-all-layers',
+    ],
+    tags: ['Connections', 'Migration Path', 'Key Vault', 'Infrastructure'],
+  },
+  {
+    id: 'assessment', step: 2, name: 'Assessment', icon: 'assessment', path: '/assessment',
+    color: '#F39C12', category: 'migration',
+    shortDesc: 'Discover source objects, score migration readiness, and review PI (personal information) column suggestions.',
+    description: 'Assessment connects to your configured source, discovers every object (tables, views, procedures, functions, streams/tasks, and more), and scores overall migration readiness. For Fabric-destination paths it evaluates Fabric/Delta type compatibility instead of Snowflake compatibility. A dedicated PI Columns tab lets you accept or reject auto-suggested personally-identifiable columns before they flow into Job Configuration.',
+    features: [
+      'Source/database selector with "Load DBs" and "Run Assessment" buttons',
+      'Download Excel button — exports the full report as a styled .xlsx workbook',
+      'Summary cards: overall score %, tables, views, procedures, functions, other objects, fully-compatible count, total issues',
+      '8 tabs: Tables, Views, Procedures, Functions, Streams & Tasks, Other, PI Columns, All Issues',
+      'Complexity badges (Low/Medium/High) on procedures and functions with parameter/line counts',
+      'PI Columns tab: accept/reject toggles for suggested personally-identifiable columns + Save button',
+      'All Issues tab: searchable list of unsupported features, type mismatches, and conversion blockers',
+      'Path-aware: routes to the Snowflake or Azure Synapse assessment service for Fabric paths (also used for SQL Server/Azure SQL → Fabric); otherwise uses the original SQL → Snowflake assessor',
+    ],
+    tips: [
+      'Run assessment before Conversion to get a baseline understanding',
+      'Review the PI Columns tab carefully — accepted columns are flagged everywhere downstream (Job Configuration, reports)',
+      'Focus on "High" effort items first — they often block the rest of the pipeline',
+      'Re-run assessment after making conversion changes to track progress',
+    ],
+    apis: [
+      'POST /api/assessment/{client_id}/{source_id}/run?database={db}', 'GET /api/assessment/{client_id}/{source_id}',
+      'GET /api/assessment/{client_id}/{source_id}/columns', 'PUT /api/assessment/{client_id}/{source_id}/pi-columns',
+    ],
+    tags: ['Analysis', 'Readiness', 'PI Columns'],
+  },
+  {
+    id: 'job-config', step: 3, name: 'Job Configuration', icon: 'work', path: '/job-configuration',
+    color: '#E67E22', category: 'setup',
+    shortDesc: 'Define per-table migration jobs — load type, incremental column, primary key, and layer assignment.',
+    description: 'Job Configuration lets you select which tables to migrate and how. Browse source schemas, auto-discover tables (pre-filling PK/incremental columns from Assessment), set full or incremental load type, assign each table to a layer (Bronze/Silver/Gold on Fabric paths, or RAW/BRONZE/SILVER on the Snowflake path), and enable/disable jobs without deleting them. Every job becomes a trackable unit of work for Scheduler, Data Movement/Migration, and Validation.',
+    features: [
+      'Layer tabs: All / Bronze / Silver / Gold with live counts',
+      'Auto-Discover button — populates the table list and pre-fills PK/incremental columns from the Assessment report',
+      'Search/filter bar: by schema/table name, Load Type (All/Full/Incremental), Enabled (All/Enabled/Disabled)',
+      'Paginated table (15 rows/page) with Select All + row-level checkboxes',
+      'Per-row inline editing: Layer dropdown (color-coded badges), Load Type, Incremental Column, Primary Key',
+      'Read-only PI Columns badge list (flagged from Assessment)',
+      'Enabled toggle per job — disabled jobs are skipped but preserved',
+      '"Save Job Configuration" and "Save & Run Now" buttons',
+      'Persists to LH_Control.TABLE_JOBS (Fabric paths) or METACONFIGDB (Snowflake path)',
+    ],
+    tips: [
+      'Use incremental loads for large tables with a clear timestamp/ID column',
+      'Set primary keys correctly — they drive MERGE/deduplication in Bronze/BRONZE',
+      'Disabled jobs are skipped during migration but stay configured for later',
+    ],
+    apis: [
+      'GET /api/snowflake-source/{client_id}/databases', 'GET /api/snowflake-source/{client_id}/schemas',
+      'GET /api/snowflake-source/{client_id}/tables', 'GET/POST /api/fabric/{client_id}/table-jobs',
+    ],
+    tags: ['Tables', 'Metadata', 'Configuration'],
+  },
+  {
+    id: 'scheduler', step: 4, name: 'Job Scheduler', icon: 'schedule', path: '/scheduler',
+    color: '#8E44AD', category: 'operations',
+    shortDesc: 'Schedule automated runs, manage saved jobs per schedule, and review run history — in 3 tabs.',
+    description: 'The Job Scheduler automates your pipeline across three tabs. Schedules define frequency (from every 15 minutes to weekly, plus a one-off "Once") and which Saved Jobs they run. Saved Jobs lets you fine-tune load type/incremental column/primary key per job and check which ones belong to the current schedule. Run History shows every past execution with pass/fail/mismatch counts.',
+    features: [
+      'Tab 1 — Schedules: searchable/filterable table (Active/Paused/Expired), New Schedule form with frequency (Once, 15/30 min, hourly, 6h/12h, daily, weekly), max retries, notification email, and a "Build Silver" toggle',
+      'Per-schedule actions: Edit, Pause/Resume, Delete, Trigger Now (run immediately)',
+      'Tab 2 — Saved Jobs: Select All/None, per-job edit widget (load type, incremental column, primary key), paginated table showing which jobs are checked for the current schedule',
+      'Tab 3 — Run History: date range filter, schedule selector, history table (Run At, Type Bronze/Silver, Tables, Passed, Mismatched, Errors, Result badge)',
+      'Note: schedules run the tables checked in Saved Jobs, or all enabled Job Configuration jobs if none are checked',
+    ],
+    tips: [
+      'Use "Every 15 min" for near-real-time incremental sync',
+      'Set an end date to prevent a schedule from running indefinitely',
+      'Check Run History regularly to catch silent failures early',
+    ],
+    apis: [
+      'GET /api/fabric-scheduler/{client_id}/schedules', 'POST /api/fabric-scheduler/{client_id}/schedule',
+      'PUT/DELETE /api/fabric-scheduler/{client_id}/schedule/{schedule_id}', 'POST .../trigger',
+      'GET /api/fabric-scheduler/{client_id}/history',
+    ],
+    tags: ['Automation', 'Scheduling', 'Run History'],
+  },
+  {
+    id: 'conversion', step: 5, name: 'Conversion', icon: 'transform', path: '/conversion',
+    color: '#1ABC9C', category: 'migration',
+    shortDesc: 'Review type mappings, override per-column target types, and convert views/procedures/functions to Fabric T-SQL.',
+    description: 'Conversion has two halves. The Type Mapping tab shows the full source→target type-mapping reference table plus a per-table column preview where you can override the mapped target type for individual columns. The ConvertSqltoFabric tab discovers Snowflake views/procedures/functions, converts them to Fabric-compatible T-SQL with a quality badge (auto/review/manual), and lets you deploy or download everything as a single .sql file.',
+    features: [
+      'Type Mapping reference table: source type ↔ Snowflake/Fabric target type, with notes on special handling',
+      'Per-table column mapping preview with editable type overrides (saved per client)',
+      'ConvertSqltoFabric tab: Discover Objects button, stat badges (Views/Procedures/Functions counts), conversion-quality badges (auto/review/manual)',
+      'Select All / Convert Selected controls for batch conversion',
+      '3 result tabs: Views, Procedures (converted T-SQL shown in a code block), Functions (reference-only — Fabric Warehouse has no UDF support)',
+      '"Download All SQL" button — exports every converted object as one .sql file',
+      'Deploy converted views/procedures directly to the Fabric Gold Warehouse',
+    ],
+    tips: [
+      'Review converted stored procedures carefully — complex control flow may need manual tuning',
+      'Use "review"/"manual" quality badges to prioritize which objects need a closer look before deploying',
+      'Download All SQL is the fastest way to hand converted DDL to a DBA for review',
+    ],
+    apis: [
+      'POST /api/conversion/{client_id}/{source_id}/run', 'GET /api/conversion/{client_id}/{source_id}',
+      'POST /api/conversion/{client_id}/{source_id}/override', 'POST /api/conversion/{client_id}/{source_id}/deploy',
+      'GET /api/conversion/{client_id}/{source_id}/download/excel',
+    ],
+    tags: ['DDL', 'Data Types', 'SQL Transform', 'Fabric'],
+  },
+  {
+    id: 'data-movement', step: 6, name: 'Data Movement', icon: 'swap_horiz', path: '/data-movement',
+    color: '#D35400', category: 'migration',
+    shortDesc: 'Move data from Snowflake/Synapse/SQL Server into the Fabric Bronze Lakehouse, then rebuild Silver. Fabric paths only.',
+    description: 'Data Movement is the Fabric-destination equivalent of the classic ETL step: it lands selected tables into the Bronze Lakehouse as Delta tables, then optionally rebuilds Silver. Tables come from Job Configuration by default, with an "Advanced" section for ad-hoc table selection outside that list. Runs can execute on the app\'s pandas engine or natively on Fabric Spark for larger tables.',
+    features: [
+      'Source & Target summary cards: source system, Fabric workspace, Bronze/Silver Lakehouse names, with an Edit link back to Settings',
+      'Table list from Job Configuration — selectable/paginated (10 rows/page), "Refresh from Job Configuration" button',
+      'Advanced ad-hoc table selection: database/schema browser, per-table load type override (applies only to ad-hoc picks)',
+      'Execution settings: Load Type, Incremental Column, Primary Key, Max Retries, Retry Backoff, "Build Silver" toggle',
+      'Run buttons: Run Data Movement, Run via Fabric Spark (native Spark compute), Bronze only, Build Plan (preview without executing)',
+      'Live Job Status monitoring card with per-table progress badges and abort/cancel controls',
+      'Results table: Source, Target, Rows, Status, Message, Fabric link, landed layer (Bronze/Silver)',
+    ],
+    tips: [
+      'Use "Build Plan" first to preview the mapped target schema before running a real load',
+      'Prefer "Run via Fabric Spark" for very large tables — it uses native Spark compute instead of the single-threaded pandas engine',
+      'Turn off "Build Silver" for a Bronze-only quick landing when you just need raw data fast',
+    ],
+    apis: [
+      'POST /api/fabric/{client_id}/data-movement/run', 'GET /api/fabric/{client_id}/data-movement/{run_id}/status',
+      'POST /api/fabric/{client_id}/data-movement/{run_id}/abort', 'GET /api/fabric/{client_id}/table-jobs',
+    ],
+    tags: ['Bronze', 'Silver', 'Fabric Spark', 'Medallion'],
+  },
+  {
+    id: 'data-migration', step: 7, name: 'Data Migration', icon: 'sync_alt', path: '/data-migration',
+    color: '#E74C3C', category: 'migration',
+    shortDesc: 'Execute the medallion pipeline (Bronze ingestion + Silver rebuild) with real-time per-table Live Job Status.',
+    description: 'Data Migration executes the full medallion pipeline in one job: raw files land under Files/bronze/<source>/<table>/<run_id>/, the Bronze Delta table is written, and Silver is rebuilt from Bronze (dedup, PII hashing) when enabled. A Live Job Status card polls progress in real time so you always know what\'s running, and results are logged for Monitoring/Reports.',
+    features: [
+      'Live Job Status card: real-time active-run indicator, current table, progress, link to open the Fabric workspace, Refresh button',
+      'Tables from Job Configuration — selectable, paginated, shows Load Type/Incremental Column/Primary Key per row',
+      '"Build Silver" toggle to include the Silver rebuild in this run',
+      'Run buttons: Run Medallion Job (pandas engine), Run via Fabric Spark, Bronze only, Build Plan',
+      'Results table: Source, Target layer, rows processed, status, message, Fabric item link, duration',
+      'Every run is persisted to LH_Control (job_run / job_run_table) so Monitoring and Reports stay in sync',
+    ],
+    tips: [
+      'Start with a small table first to validate the full pipeline end-to-end',
+      'Use the Live Job Status card instead of refreshing the page — it polls automatically',
+      'Check Monitoring\'s Run ID Inspector for a detailed per-table breakdown of any run',
+    ],
+    apis: [
+      'POST /api/fabric/{client_id}/data-migration/run', 'GET /api/fabric/{client_id}/data-migration/{run_id}/status',
+      'POST /api/fabric/{client_id}/data-migration/{run_id}/abort',
+    ],
+    tags: ['ETL', 'Bronze', 'Silver', 'Live Status'],
+  },
+  {
+    id: 'validation', step: 8, name: 'Validation', icon: 'fact_check', path: '/validation',
+    color: '#27AE60', category: 'operations',
+    shortDesc: 'Reconcile row counts and schema between source and target, with full run history.',
+    description: 'Validation has two tabs. Run Validation lets you pick tables and a validation type (Full, Row Count only, or Schema only), with an optional sample percentage for large tables, then compares source vs. target and shows a color-coded pass/fail result per table. Validation History lets you search, filter, and revisit any past run.',
+    features: [
+      'Run Validation tab: database/schema selector, validation type (Full / Row Count / Schema), sample % (1-100)',
+      'Paginated table picker with Select All',
+      'Results table: Source Rows vs Target Rows, Row Match, Schema Match, Status — color-coded pass/warning/fail',
+      'Validation History tab: search by table/type, filter by validation type and result (Passed/Issues), date range filter',
+      'Historical run selector shows full detail for any past validation',
+    ],
+    tips: [
+      'Always validate row counts first as a quick sanity check before a full schema comparison',
+      'Use a lower sample % for very large tables to get a fast approximate result',
+      'Schedule validation right after each scheduled migration run to catch drift early',
+    ],
+    apis: [
+      'POST /api/validation/{client_id}/{source_id}/run?database={db}&type={type}',
+      'GET /api/validation/{client_id}/{source_id}/history',
+    ],
+    tags: ['Data Quality', 'Integrity', 'Reconciliation'],
+  },
+  {
+    id: 'monitoring', step: 9, name: 'Monitoring', icon: 'monitor', path: '/monitoring',
+    color: '#E67E22', category: 'operations',
+    shortDesc: 'System health, active job tracking, per-run inspection, and historical metrics — Snowflake and Fabric aware.',
+    description: 'Monitoring gives you a real-time operational view. A System Health card shows connection status for the source, destination, and metadata store (color-coded). Active Migration Jobs lists anything currently running with progress and an abort control. For Fabric paths, a Run ID Inspector lets you drill into any past run\'s batch summary, per-table execution detail, and linked validation results.',
+    features: [
+      'System Health card: source/destination connection status, warehouse count or Fabric layer status, metadata-table existence',
+      'Active Migration Jobs: paginated table with Job ID, Table, Load Type, Rows Moved, Progress %, Status, Duration, Abort button',
+      'Run ID Inspector (Fabric paths): pick a historical run by ID/timestamp, see batch summary (total tables, success/failed, total rows, duration), per-table execution detail, and linked validation results',
+      'Migration History (Snowflake path): Run ID, Start/End Time, Tables, Status, Total Rows, Duration — paginated, sortable',
+    ],
+    tips: [
+      'Check System Health first whenever something "looks stuck" — it isolates connection vs. execution issues',
+      'Use the Run ID Inspector to find exactly which table failed in a multi-table run',
+      'Abort a runaway job here rather than restarting the whole app',
+    ],
+    apis: [
+      'GET /api/monitoring/{client_id}/health', 'GET /api/monitoring/{client_id}/jobs',
+      'GET /api/monitoring/{client_id}/runs', 'GET /api/fabric/{client_id}/monitoring/live',
+    ],
+    tags: ['Health', 'Live Status', 'Run Inspector'],
+  },
+  {
+    id: 'cost-governance', step: 10, name: 'FinOps', icon: 'savings', path: '/cost-governance',
+    color: '#16A085', category: 'operations',
+    shortDesc: 'Track Snowflake credit usage, optimize warehouses, and enforce governance policies. SQL → Snowflake path only.',
+    description: 'Cost & Governance helps you stay within budget and maintain compliance on the SQL → Snowflake path. Track credit consumption by warehouse, user, and query; get warehouse-sizing and auto-suspend recommendations; and define governance policies for data access, retention, and tagging. On Fabric-destination paths it shows Fabric capacity and workspace details, workspace RBAC, and cost/optimization insights from run history.',
+    features: [
+      'Credit consumption breakdown by warehouse/user/query',
+      'Cost trend analysis with forecasting',
+      'Warehouse optimization recommendations (rightsizing, auto-suspend tuning)',
+      'Data governance policy definitions and tag-compliance checking',
+      'Resource cleanup suggestions for unused objects',
+    ],
+    tips: [
+      'Review credit usage weekly — small warehouses left running add up fast',
+      'Set auto-suspend to 5 minutes or less for development warehouses',
+      'Use Snowflake account-level resource monitors as a safety net in addition to this page',
+    ],
+    apis: ['GET /api/cost-governance/{client_id}/summary', 'GET /api/cost-governance/{client_id}/optimize'],
+    tags: ['Credits', 'Optimization', 'Policies', 'Snowflake-only'],
+  },
+  {
+    id: 'reports', step: 11, name: 'Reports', icon: 'summarize', path: '/reports',
+    color: '#2ECC71', category: 'analytics',
+    shortDesc: 'Interactive migration dashboards with date filters, Chart.js visualizations, Excel & PDF downloads.',
+    description: 'The Reports cart provides a comprehensive analytics view of your migration. Filter by date range, status, and table. View 8 KPI cards, 4 interactive charts (status donut, layer donut, daily trend line, rows per day bar), per-table summary, migration detail, and schedule history. Download everything as a styled Excel workbook or a multi-page PDF.',
+    features: [
+      'Date range filters with quick presets (7/30/90 days), status filter, table search',
+      '8 KPI cards: Total Jobs, Completed, Failed, Running, Rows Migrated, Avg Duration, Unique Tables, Success Rate',
+      'Animated success-rate progress bar',
+      '4 Chart.js charts: Status Donut, Layer Donut, Daily Trend Line, Rows per Day Bar',
+      '4 tabs: Overview, Per-Table Summary, Migration Detail, Schedule History',
+      'Searchable migration detail grid (500 row limit)',
+      'One-click Excel download (multi-sheet, styled) and PDF download (landscape A4, colored tables)',
+    ],
+    tips: [
+      'Use the 7-day quick filter for daily standups',
+      'Export PDF reports for stakeholder presentations',
+      'The success-rate KPI is your best single metric for overall migration health',
+    ],
+    apis: [
+      'GET /api/reports/{client_id}?from={date}&to={date}&status={status}&table={table}',
+      'GET /api/reports/{client_id}/export/excel', 'GET /api/reports/{client_id}/export/pdf',
+    ],
+    tags: ['Charts', 'Excel', 'PDF', 'KPIs'],
+  },
+  {
+    id: 'data-modeling', step: 12, name: 'Data Modeling', icon: 'hub', path: '/data-modeling',
+    color: '#8E44AD', category: 'analytics',
+    shortDesc: 'Design Gold-layer tables, define relationships, generate ER diagrams, preview SQL, deploy, and run data-quality test cases.',
+    description: 'Data Modeling lets you design the Gold layer on top of your Silver/SILVER data across 5 tabs. Browse the source catalog, define Fact/Dimension/Aggregate/View models with columns and relationships, visualize everything in an interactive ER diagram, preview generated DDL/DML, deploy directly to the destination warehouse, and define automated test cases (row count, not-null, uniqueness, referential integrity) with a run history.',
+    features: [
+      '5 KPI cards: Total Models, Facts, Dimensions, Aggregates, Deployed count',
+      'Models tab: table of all models with type, source tables, columns, deployed status; New/Edit form with columns and relationships sub-tables',
+      'Silver/Source Catalog tab: browse available tables, view column details (type, nullable, PK, stats)',
+      'Relationships (ER) tab: interactive diagram of Fact ↔ Dimension connections',
+      'SQL Preview tab: generated DDL (CREATE TABLE) and DML (INSERT/SELECT) side by side, with a Deploy button',
+      'Test Cases tab: Row Count minimum, Not Null, Uniqueness, Referential Integrity rules per model, with pass/fail run history',
+    ],
+    tips: [
+      'Start with Dimension tables, then build Facts that reference them',
+      'Use a source expression for derived columns like DATE_TRUNC or CONCAT',
+      'Always preview generated SQL before deploying — review DML joins carefully',
+      'Add at least a row-count test case to every Fact table so silent load failures are caught automatically',
+    ],
+    apis: [
+      'GET/POST /api/fabric-data-modeling/{client_id}/models', 'DELETE .../model/{model_id}',
+      'GET /api/fabric-data-modeling/{client_id}/catalog', 'GET .../model/{model_id}/sql', 'POST .../model/{model_id}/deploy',
+      'POST .../test', 'GET .../test-history',
+    ],
+    tags: ['Gold Layer', 'ER Diagram', 'Star Schema', 'Test Cases'],
+  },
+  {
+    id: 'users', step: 0, name: 'User Management', icon: 'admin_panel_settings', path: '/users',
+    color: '#34495E', category: 'setup',
+    shortDesc: 'Manage platform users, assign roles (Admin/Developer/Viewer), and control page-level access. Admin only.',
+    description: 'User Management is visible only to Admin-role users. Add users with an email, display name, role, and initial password; search/filter the user list; edit roles or active status; and reset passwords. Each role maps to a permission set that gates which cart pages a user can see, independent of the active migration path\'s visible_pages.',
+    features: [
+      'Search/filter by email or name, and by role (All/Admin/Developer/Viewer)',
+      'Add User modal: email, display name, role, optional initial password (defaults if left blank), active checkbox',
+      'Users table: email, display name, role, status, created date, last login, actions',
+      'Edit User modal: change name, role, active status',
+      'Reset Password action per user',
+      'Pagination for large user lists',
+    ],
+    tips: [
+      'Use the Viewer role for stakeholders who only need to see Dashboard/Reports',
+      'Deactivate rather than delete departing users to preserve audit history',
+    ],
+    apis: [
+      'GET/POST /api/users/{client_id}', 'PUT /api/users/{client_id}/{user_id}',
+      'POST /api/users/{client_id}/{user_id}/reset-password', 'DELETE /api/users/{client_id}/{user_id}',
+    ],
+    tags: ['Admin', 'RBAC', 'User Management'],
+  },
+];
+
+let activeCat = 'all';
+
+document.addEventListener('DOMContentLoaded', renderToolCards);
+
+function filterCategory(cat) {
+  activeCat = cat;
+  document.querySelectorAll('.cat-pill').forEach(p => p.classList.toggle('active', p.dataset.cat === cat));
+  renderToolCards();
+}
+
+function filterTools() {
+  renderToolCards();
+}
+
+function renderToolCards() {
+  const q = (document.getElementById('helpSearch').value || '').toLowerCase();
+  let list = TOOLS;
+  if (activeCat !== 'all') list = list.filter(t => t.category === activeCat);
+  if (q) list = list.filter(t =>
+    t.name.toLowerCase().includes(q) ||
+    t.shortDesc.toLowerCase().includes(q) ||
+    t.tags.some(tag => tag.toLowerCase().includes(q)) ||
+    t.description.toLowerCase().includes(q)
+  );
+
+  const grid = document.getElementById('toolsGrid');
+  if (!list.length) {
+    grid.innerHTML = '<p style="color:#A0AEC0; grid-column:1/-1; text-align:center; padding:40px;">No tools match your search.</p>';
+    return;
+  }
+
+  grid.innerHTML = list.map(t => `
+    <div class="tool-card" onclick="openDetail('${t.id}')">
+      <div class="tc-step">${t.step}</div>
+      <div class="tc-icon" style="background:${t.color};">
+        <span class="material-icons-outlined">${t.icon}</span>
+      </div>
+      <h3>${t.name}</h3>
+      <p class="tc-desc">${t.shortDesc}</p>
+      <div class="tc-tags">
+        ${t.tags.map(tag => `<span class="tc-tag">${tag}</span>`).join('')}
+      </div>
+    </div>
+  `).join('');
+}
+
+function openDetail(id) {
+  const t = TOOLS.find(x => x.id === id);
+  if (!t) return;
+
+  document.getElementById('detailIcon').style.background = t.color;
+  document.getElementById('detailIcon').innerHTML = `<span class="material-icons-outlined">${t.icon}</span>`;
+  document.getElementById('detailTitle').textContent = t.name;
+  document.getElementById('detailSubtitle').textContent = t.shortDesc;
+  document.getElementById('detailLink').href = t.path;
+  document.getElementById('detailCategory').textContent = t.category;
+  document.getElementById('detailStepNum').textContent = t.step;
+  document.getElementById('detailDescription').textContent = t.description;
+
+  document.getElementById('detailFeatures').innerHTML = t.features.map(f => `<li>${f}</li>`).join('');
+  document.getElementById('detailTips').innerHTML = t.tips.map(tip => `<li>${tip}</li>`).join('');
+
+  if (t.apis && t.apis.length) {
+    document.getElementById('detailApiBox').style.display = '';
+    document.getElementById('detailApis').innerHTML = t.apis.map(a => `<div>${a}</div>`).join('');
+  } else {
+    document.getElementById('detailApiBox').style.display = 'none';
+  }
+
+  document.getElementById('detailDrawer').style.display = '';
+}
+
+function closeDetail() {
+  document.getElementById('detailDrawer').style.display = 'none';
+}
+
+// Close drawer on Escape
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeDetail(); });
+</script>
+{% endblock %}

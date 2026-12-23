@@ -1,0 +1,36 @@
+fastapi>=0.104.0
+uvicorn[standard]>=0.24.0
+pydantic>=2.5.0
+pydantic-settings>=2.1.0
+snowflake-connector-python[pandas]>=3.5.0
+snowflake-snowpark-python>=1.11.0
+sqlalchemy>=2.0.23
+pyodbc>=5.0.1
+pymysql>=1.1.0
+cryptography>=41.0.7
+python-dotenv>=1.0.0
+httpx>=0.25.0
+aiofiles>=23.2.1
+python-multipart>=0.0.6
+celery[redis]>=5.3.6
+redis>=5.0.1
+pyyaml>=6.0.1
+jinja2>=3.1.2
+pandas>=2.1.4
+python-jose[cryptography]>=3.3.0
+# Signs the login session cookie (app/main.py)
+itsdangerous>=2.1
+passlib[bcrypt]>=1.7.4
+msal>=1.28.0
+openpyxl>=3.1.2
+fpdf2>=2.7.6
+azure-identity>=1.15.0
+azure-keyvault-secrets>=4.8.0
+# Snowflake → Fabric medallion: write real Delta tables to OneLake (Lakehouse Tables/)
+deltalake>=0.18,<0.25
+# Optional: real Fabric Data Agent (e.g. "FabricBridge") integration via MCP.
+# Only used when FABRIC_DATA_AGENT_ENABLED=true (see fabric_data_agent_client.py);
+# the chatbot degrades gracefully to local/FAQ answers if this isn't installed.
+mcp>=1.0.0
+# Dev/test tooling
+pytest>=7.4.0

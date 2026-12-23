@@ -1,0 +1,374 @@
+<!-- Copilot-style docked Migration & Database Assistant, included on every layout.html page -->
+<style>
+  #mgAssistantFab {
+    position: fixed; right: 24px; bottom: 24px; z-index: 9998;
+    width: 56px; height: 56px; border-radius: 50%; border: none; cursor: pointer;
+    background: linear-gradient(135deg, #ED1944 0%, #D30E8C 45%, #582873 100%);
+    color: #fff; display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 8px 24px -6px rgba(211,14,140,0.6);
+    transition: transform 0.15s ease, opacity 0.2s ease, visibility 0.2s ease;
+  }
+  #mgAssistantFab::after { /* soft AI pulse ring */
+    content: ''; position: absolute; inset: -4px; border-radius: 50%;
+    border: 2px solid rgba(211,14,140,0.45); animation: mgPulse 2.8s ease-out infinite; pointer-events: none;
+  }
+  @keyframes mgPulse { 0% { transform: scale(0.9); opacity: 0.9; } 70%, 100% { transform: scale(1.35); opacity: 0; } }
+  #mgAssistantFab:hover { transform: scale(1.06); }
+  #mgAssistantFab .material-icons-outlined { font-size: 26px; }
+  #mgAssistantFab.mgHidden { opacity: 0; visibility: hidden; pointer-events: none; transform: scale(0.8); }
+
+  /* Docked, full-height Copilot-style side panel that slides in and shares the page
+     with the main content (see body.mg-chat-open .main in base.html), rather than
+     floating over it. */
+  #mgAssistantPanel {
+    position: fixed; top: 0; right: 0; bottom: 0; z-index: 9999;
+    width: 440px; max-width: 100vw;
+    background: #fff;
+    box-shadow: -6px 0 24px rgba(0,0,0,0.12);
+    display: flex; flex-direction: column;
+    font-family: 'Inter', sans-serif;
+    border-left: 1px solid #E2E8F0;
+    transform: translateX(100%);
+    transition: transform 0.25s ease;
+    pointer-events: none;
+  }
+  #mgAssistantPanel.open { transform: translateX(0); pointer-events: auto; }
+  #mgAssistantPanel.minimized { bottom: auto; box-shadow: -6px 2px 16px rgba(0,0,0,0.14); border-bottom: 1px solid #E2E8F0; }
+  #mgAssistantPanel.minimized .mgAssistantBody { display: none; }
+
+  .mgAssistantHeader {
+    background: linear-gradient(120deg, #ED1944 0%, #D30E8C 40%, #582873 80%, #3A1D4F 100%);
+    color: #fff; padding: 16px 18px; display: flex; align-items: center; gap: 10px;
+    flex-shrink: 0;
+  }
+  .mgAssistantHeader .material-icons-outlined { font-size: 20px; }
+  .mgAssistantHeader .mgTitle { flex: 1; min-width: 0; }
+  .mgAssistantHeader .mgTitle strong { display: flex; align-items: center; gap: 6px; font-size: 0.9rem; }
+  .mgAiTag { font-size: 0.58rem; font-weight: 800; letter-spacing: 0.6px; padding: 2px 6px; border-radius: 6px; background: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.3); }
+  .mgAssistantHeader .mgTitle small { display: block; font-size: 0.68rem; opacity: 0.85; }
+  .mgAssistantHeader button {
+    background: rgba(255,255,255,0.15); border: none; color: #fff; cursor: pointer;
+    width: 28px; height: 28px; border-radius: 6px; display: flex; align-items: center; justify-content: center;
+  }
+  .mgAssistantHeader button:hover { background: rgba(255,255,255,0.28); }
+  .mgAssistantHeader button .material-icons-outlined { font-size: 16px; }
+
+  .mgAssistantBody { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+
+  .mgAssistantMessages {
+    flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 12px;
+    background: #FAF8FC;
+  }
+  .mgMsg { max-width: 90%; padding: 10px 13px; border-radius: 12px; font-size: 0.85rem; line-height: 1.5; white-space: pre-wrap; }
+  .mgMsg.user { align-self: flex-end; background: linear-gradient(120deg, #D30E8C, #582873); color: #fff; border-bottom-right-radius: 3px; }
+  .mgMsg.bot { align-self: flex-start; background: #fff; color: #1E293B; border: 1px solid #E2E8F0; border-bottom-left-radius: 3px; }
+  .mgMsg code { background: rgba(0,0,0,0.06); padding: 1px 4px; border-radius: 4px; font-size: 0.8rem; }
+  .mgMsg pre { background: #0D1B2A; color: #E2E8F0; padding: 8px 10px; border-radius: 8px; overflow-x: auto; margin: 6px 0; }
+  .mgMsg pre code { background: none; padding: 0; }
+
+  .mgTyping { align-self: flex-start; display: flex; gap: 4px; padding: 10px 12px; background: #fff; border: 1px solid #E2E8F0; border-radius: 12px; }
+  .mgTyping span { width: 6px; height: 6px; border-radius: 50%; background: #94A3B8; display: inline-block; animation: mgBounce 1.2s infinite ease-in-out; }
+  .mgTyping span:nth-child(2) { animation-delay: 0.15s; }
+  .mgTyping span:nth-child(3) { animation-delay: 0.3s; }
+  @keyframes mgBounce { 0%, 60%, 100% { transform: translateY(0); opacity: 0.5; } 30% { transform: translateY(-4px); opacity: 1; } }
+
+  .mgSuggested { padding: 10px 14px 12px; border-top: 1px solid #E2E8F0; background: #fff; }
+  .mgSuggestedLabel { font-size: 0.68rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: #94A3B8; margin-bottom: 6px; }
+  .mgCategoryRow { display: flex; flex-wrap: wrap; gap: 6px; }
+  .mgCategoryPill {
+    display: inline-flex; align-items: center; gap: 5px;
+    border: 1px solid #E2E8F0; background: #F8FAFC; color: #475569; font-size: 0.72rem; font-weight: 600;
+    padding: 6px 11px; border-radius: 16px; cursor: pointer; transition: background 0.15s, color 0.15s, border-color 0.15s;
+  }
+  .mgCategoryPill .material-icons-outlined { font-size: 15px; }
+  .mgCategoryPill:hover { background: #FDF2F8; border-color: #F7CDE5; color: #582873; }
+  .mgCategoryPill.active { background: #582873; border-color: #582873; color: #fff; }
+  .mgPromptsBox {
+    display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; padding-top: 9px;
+    border-top: 1px dashed #E2E8F0; max-height: 150px; overflow-y: auto;
+  }
+  .mgChip {
+    border: 1px solid #F7CDE5; background: #FDF2F8; color: #582873; font-size: 0.72rem;
+    padding: 5px 10px; border-radius: 20px; cursor: pointer; transition: background 0.15s;
+  }
+  .mgChip:hover { background: #FCE8F3; }
+
+  .mgAssistantInputRow {
+    display: flex; align-items: flex-end; gap: 8px; padding: 10px 12px;
+    border-top: 1px solid #E2E8F0; background: #fff; flex-shrink: 0;
+  }
+  #mgAssistantInput {
+    flex: 1; resize: none; border: 1px solid #CBD5E1; border-radius: 10px; padding: 8px 10px;
+    font-family: inherit; font-size: 0.82rem; max-height: 90px; min-height: 36px;
+  }
+  #mgAssistantInput:focus { outline: none; border-color: #D30E8C; box-shadow: 0 0 0 3px rgba(211,14,140,0.18); }
+  #mgAssistantSend {
+    background: linear-gradient(135deg, #ED1944, #D30E8C 55%, #582873); border: none; color: #fff; width: 36px; height: 36px; border-radius: 10px;
+    cursor: pointer; display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  #mgAssistantSend:hover { filter: brightness(1.08); }
+  #mgAssistantSend:disabled { opacity: 0.5; cursor: not-allowed; }
+
+  .mgAssistantFooter {
+    padding: 6px 12px; text-align: center; border-top: 1px solid #F1F5F9;
+  }
+  .mgAssistantFooter button {
+    background: none; border: none; color: #64748B; font-size: 0.7rem; cursor: pointer; text-decoration: underline;
+  }
+
+  @media (max-width: 900px) {
+    #mgAssistantPanel { width: 100vw; }
+  }
+  @media (max-width: 480px) {
+    #mgAssistantFab { right: 16px; bottom: 16px; }
+  }
+</style>
+
+<button id="mgAssistantFab" type="button" title="Migration Assistant" aria-label="Open Migration Assistant">
+  <span class="material-icons-outlined">auto_awesome</span>
+</button>
+
+<div id="mgAssistantPanel" role="dialog" aria-label="Migration Assistant">
+  <div class="mgAssistantHeader">
+    <span class="material-icons-outlined">auto_awesome</span>
+    <div class="mgTitle">
+      <strong>Migration Assistant <span class="mgAiTag">AI</span></strong>
+      <small>Migration Help &amp; Data Agent</small>
+    </div>
+    <button type="button" id="mgAssistantMinimize" title="Minimize">
+      <span class="material-icons-outlined">remove</span>
+    </button>
+    <button type="button" id="mgAssistantClose" title="Close">
+      <span class="material-icons-outlined">close</span>
+    </button>
+  </div>
+  <div class="mgAssistantBody">
+    <div class="mgAssistantMessages" id="mgAssistantMessages"></div>
+    <div class="mgSuggested" id="mgSuggested"></div>
+    <div class="mgAssistantInputRow">
+      <textarea id="mgAssistantInput" rows="1" placeholder="Ask about your migration..."></textarea>
+      <button id="mgAssistantSend" type="button" title="Send">
+        <span class="material-icons-outlined">send</span>
+      </button>
+    </div>
+    <div class="mgAssistantFooter">
+      <button type="button" id="mgAssistantClear">Clear chat</button>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var HISTORY_KEY = 'migrationStudioChatHistory';
+  var OPEN_KEY = 'migrationStudioChatOpen';
+
+  var fab = document.getElementById('mgAssistantFab');
+  var panel = document.getElementById('mgAssistantPanel');
+  var messagesEl = document.getElementById('mgAssistantMessages');
+  var suggestedEl = document.getElementById('mgSuggested');
+  var input = document.getElementById('mgAssistantInput');
+  var sendBtn = document.getElementById('mgAssistantSend');
+  var minimizeBtn = document.getElementById('mgAssistantMinimize');
+  var closeBtn = document.getElementById('mgAssistantClose');
+  var clearBtn = document.getElementById('mgAssistantClear');
+
+  function loadHistory() {
+    try { return JSON.parse(sessionStorage.getItem(HISTORY_KEY) || '[]'); }
+    catch (e) { return []; }
+  }
+  function saveHistory(history) {
+    try { sessionStorage.setItem(HISTORY_KEY, JSON.stringify(history)); } catch (e) {}
+  }
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function formatMessage(text) {
+    var escaped = escapeHtml(text);
+    escaped = escaped.replace(/```([\s\S]*?)```/g, function (_, code) { return '<pre><code>' + code.trim() + '</code></pre>'; });
+    escaped = escaped.replace(/`([^`]+)`/g, '<code>$1</code>');
+    escaped = escaped.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    return escaped;
+  }
+
+  var history = loadHistory();
+
+  function renderHistory() {
+    messagesEl.innerHTML = '';
+    history.forEach(function (m) { appendBubble(m.role, m.text, false); });
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  function appendBubble(role, text, animate) {
+    var div = document.createElement('div');
+    div.className = 'mgMsg ' + (role === 'user' ? 'user' : 'bot');
+    div.innerHTML = formatMessage(text);
+    messagesEl.appendChild(div);
+    if (animate) messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+
+  function showTyping() {
+    var t = document.createElement('div');
+    t.className = 'mgTyping';
+    t.id = 'mgTypingIndicator';
+    t.innerHTML = '<span></span><span></span><span></span>';
+    messagesEl.appendChild(t);
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+  }
+  function hideTyping() {
+    var t = document.getElementById('mgTypingIndicator');
+    if (t) t.remove();
+  }
+
+  function renderSuggested(categories) {
+    suggestedEl.innerHTML = '';
+    if (!categories || !categories.length) return;
+
+    var label = document.createElement('div');
+    label.className = 'mgSuggestedLabel';
+    label.textContent = 'Suggested topics';
+    suggestedEl.appendChild(label);
+
+    var pillsRow = document.createElement('div');
+    pillsRow.className = 'mgCategoryRow';
+
+    var promptsBox = document.createElement('div');
+    promptsBox.className = 'mgPromptsBox';
+    promptsBox.style.display = 'none';
+
+    categories.forEach(function (cat) {
+      var pill = document.createElement('button');
+      pill.type = 'button';
+      pill.className = 'mgCategoryPill';
+      pill.innerHTML = '<span class="material-icons-outlined">' + (cat.icon || 'chat_bubble') +
+        '</span><span>' + cat.label + '</span>';
+      pill.addEventListener('click', function () {
+        var wasActive = pill.classList.contains('active');
+        Array.prototype.forEach.call(pillsRow.children, function (p) { p.classList.remove('active'); });
+        if (wasActive) {
+          promptsBox.style.display = 'none';
+          promptsBox.innerHTML = '';
+          return;
+        }
+        pill.classList.add('active');
+        promptsBox.innerHTML = '';
+        (cat.prompts || []).forEach(function (p) {
+          var chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'mgChip';
+          chip.textContent = p;
+          chip.addEventListener('click', function () {
+            sendMessage(p);
+            promptsBox.style.display = 'none';
+            pill.classList.remove('active');
+          });
+          promptsBox.appendChild(chip);
+        });
+        promptsBox.style.display = 'flex';
+      });
+      pillsRow.appendChild(pill);
+    });
+
+    suggestedEl.appendChild(pillsRow);
+    suggestedEl.appendChild(promptsBox);
+  }
+
+  function initWelcome() {
+    fetch('/api/chatbot/welcome')
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (history.length === 0) {
+          history.push({ role: 'bot', text: data.welcome_message });
+          saveHistory(history);
+          renderHistory();
+        }
+        renderSuggested(data.suggested_categories);
+      })
+      .catch(function () {});
+  }
+
+  function sendMessage(text) {
+    text = (text || input.value || '').trim();
+    if (!text) return;
+    history.push({ role: 'user', text: text });
+    appendBubble('user', text, true);
+    saveHistory(history);
+    input.value = '';
+    input.style.height = 'auto';
+    sendBtn.disabled = true;
+    showTyping();
+
+    fetch('/api/chatbot/message', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ message: text })
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        hideTyping();
+        var reply = data.reply || "Sorry, I couldn't process that.";
+        history.push({ role: 'bot', text: reply });
+        appendBubble('bot', reply, true);
+        saveHistory(history);
+      })
+      .catch(function () {
+        hideTyping();
+        var reply = "Sorry, I'm having trouble responding right now. Please try again.";
+        history.push({ role: 'bot', text: reply });
+        appendBubble('bot', reply, true);
+        saveHistory(history);
+      })
+      .finally(function () { sendBtn.disabled = false; });
+  }
+
+  function setOpen(open) {
+    panel.classList.toggle('open', open);
+    panel.classList.remove('minimized');
+    document.body.classList.toggle('mg-chat-open', open);
+    fab.classList.toggle('mgHidden', open);
+    try { sessionStorage.setItem(OPEN_KEY, open ? '1' : '0'); } catch (e) {}
+    if (open) { input.focus(); messagesEl.scrollTop = messagesEl.scrollHeight; }
+  }
+
+  // Lets pages open the assistant, optionally asking a question right away.
+  window.mgAskAssistant = function (question) {
+    setOpen(true);
+    if (question) sendMessage(question);
+  };
+
+  fab.addEventListener('click', function () {
+    var isOpen = panel.classList.contains('open') && !panel.classList.contains('minimized');
+    setOpen(!isOpen);
+  });
+  closeBtn.addEventListener('click', function () { setOpen(false); });
+  minimizeBtn.addEventListener('click', function () {
+    var nowMinimized = panel.classList.toggle('minimized');
+    document.body.classList.toggle('mg-chat-open', !nowMinimized);
+  });
+  clearBtn.addEventListener('click', function () {
+    history = [];
+    saveHistory(history);
+    messagesEl.innerHTML = '';
+    initWelcome();
+  });
+  sendBtn.addEventListener('click', function () { sendMessage(); });
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendMessage();
+    }
+  });
+  input.addEventListener('input', function () {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, 90) + 'px';
+  });
+
+  renderHistory();
+  initWelcome();
+  if (sessionStorage.getItem(OPEN_KEY) === '1') {
+    panel.classList.add('open');
+    document.body.classList.add('mg-chat-open');
+    fab.classList.add('mgHidden');
+  }
+})();
+</script>

@@ -1,0 +1,1927 @@
+{% extends "layout.html" %}
+
+{% block content %}
+{% set ind = path_ctx.indicator if path_ctx else None %}
+{% set cur_src = path_ctx.source_type if path_ctx else 'azure_sql' %}
+{% set cur_dst = path_ctx.destination_type if path_ctx else 'snowflake' %}
+
+<div class="cart-header">
+  <h1>
+    <span class="step-num">{{ step }}</span>
+    Connection
+  </h1>
+  <p>Choose your source and destination systems, then configure and validate both connections before continuing.</p>
+</div>
+
+<!-- ═══════ Settings tabs: Connection / ChatBot Config ═══════ -->
+<div class="settings-tabs">
+  <button type="button" class="settings-tab active" id="settingsTabBtn-connection" onclick="switchSettingsTab('connection')">
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle;">cable</span>
+    Connection
+  </button>
+  <button type="button" class="settings-tab" id="settingsTabBtn-chatbot" onclick="switchSettingsTab('chatbot')">
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle;">smart_toy</span>
+    ChatBot Config
+  </button>
+</div>
+
+<div id="settingsTab-connection" class="settings-tab-panel">
+
+<!-- ═══════ Migration Path selector (dynamic, no page reload) ═══════ -->
+<div class="card" style="background:linear-gradient(135deg, rgba(211,14,140,0.05), rgba(88,40,115,0.03));">
+  <h3 style="margin-bottom:14px;">
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">route</span>
+    Migration Path
+  </h3>
+  <div style="display:flex; align-items:flex-end; justify-content:space-between; gap:20px; flex-wrap:wrap;">
+    <div style="display:flex; gap:16px; flex-wrap:wrap;">
+      <div class="form-group" style="min-width:220px;">
+        <label>Source System</label>
+        <select id="srcSystemSelect" onchange="onPathChange()">
+          <option value="azure_sql" {{ 'selected' if cur_src == 'azure_sql' else '' }}>Azure SQL</option>
+          <option value="sql_server" {{ 'selected' if cur_src == 'sql_server' else '' }}>SQL Server</option>
+          <option value="snowflake" {{ 'selected' if cur_src == 'snowflake' else '' }}>Snowflake</option>
+          <option value="azure_synapse" {{ 'selected' if cur_src == 'azure_synapse' else '' }}>Azure Synapse Analytics</option>
+        </select>
+      </div>
+      <div class="form-group" style="min-width:220px;">
+        <label>Destination System</label>
+        <select id="dstSystemSelect" onchange="onPathChange()">
+          <option value="fabric" {{ 'selected' if cur_dst == 'fabric' else '' }}>Microsoft Fabric</option>
+        </select>
+      </div>
+    </div>
+    <div>
+      <div style="font-size:0.72rem; color:#718096; text-transform:uppercase; font-weight:600; margin-bottom:6px;">Migration Path</div>
+      {% if ind %}
+      <div class="path-flow" id="pathFlow">
+        <span class="flow-node" id="pfSrc"><span class="material-icons-outlined" id="pfSrcIcon">{{ ind.source_icon }}</span><span id="pfSrcLabel">{{ ind.source_label }}</span></span>
+        <span class="material-icons-outlined flow-arrow">arrow_forward</span>
+        <span class="flow-node dst" id="pfDst"><span class="material-icons-outlined" id="pfDstIcon">{{ ind.dest_icon }}</span><span id="pfDstLabel">{{ ind.dest_label }}</span></span>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+  <div id="pathMsg" style="margin-top:10px;"></div>
+  <div id="unsupportedBanner" class="alert alert-error" style="display:none; margin-top:10px;">
+    <span class="material-icons-outlined" style="font-size:16px; vertical-align:middle;">error_outline</span>
+    This source → destination combination is not yet supported.
+  </div>
+</div>
+
+<!-- ═══════ Key Vault Configuration (per-client, names only — no secret values) ═══════ -->
+<div class="card">
+  <h3 style="margin-bottom:6px;">
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#0078D4;">vpn_key</span>
+    Key Vault Configuration <span style="font-size:0.72rem; color:#718096; font-weight:400;">(optional per-client override)</span>
+  </h3>
+  <p style="color:#718096; font-size:0.84rem; margin-bottom:14px;">
+    Test Connection always fetches passwords/secrets from Azure Key Vault — never from this page.
+    By default it uses the platform vault (<code>kv-dbxmigrator-west3</code>) and the standard
+    <code>source-&lt;Type&gt;-password</code> / <code>destination-&lt;Type&gt;-password</code> naming
+    convention. If this client uses a different vault or different secret names, set them below —
+    only names are stored here, never values.
+  </p>
+  <div class="form-grid">
+    <div class="form-group">
+      <label>Key Vault Name</label>
+      <input type="text" id="kvVaultName" placeholder="kv-dbxmigrator-west3">
+    </div>
+    <div class="form-group">
+      <label>Source Secret Name <span style="font-weight:400; color:#94A3B8;">(override for selected source)</span></label>
+      <input type="text" id="kvSourceSecretName" placeholder="e.g. source-Snowflake-password">
+    </div>
+    <div class="form-group">
+      <label>Destination Secret Name <span style="font-weight:400; color:#94A3B8;">(override for selected destination)</span></label>
+      <input type="text" id="kvDestSecretName" placeholder="e.g. destination-Microsoftfabric-password">
+    </div>
+  </div>
+  <div style="margin-top:12px; display:flex; gap:10px; align-items:center;">
+    <button class="btn btn-outline" onclick="saveKeyVaultConfig()">
+      <span class="material-icons-outlined" style="font-size:16px">save</span>
+      Save Key Vault Settings
+    </button>
+    <span id="kvStatus"></span>
+  </div>
+</div>
+
+<style>
+  .path-flow { display:flex; align-items:center; gap:10px; margin-top:4px; }
+  .flow-node { display:inline-flex; align-items:center; gap:6px; padding:6px 14px; border-radius:24px;
+    font-size:0.82rem; font-weight:700; background:#EDF2F7; color:#2D3748; border:1px solid #E2E8F0; }
+  .flow-node.dst { background:#FCE8F3; color:#582873; border-color:#F7CDE5; }
+  .flow-node .material-icons-outlined { font-size:16px; }
+  .flow-arrow { color:#D30E8C; font-size:20px; }
+  .check-row { display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:8px;
+    border:1px solid #E2E8F0; margin-bottom:8px; background:#fff; }
+  .check-row .ico { font-size:20px; }
+  .check-row.pass { border-color:#A3E4D7; background:#F0FDF9; }
+  .check-row.fail { border-color:#F5B7B1; background:#FDF2F1; }
+  .check-row.pending { border-color:#E2E8F0; }
+  .check-label { font-weight:600; font-size:0.85rem; }
+  .check-msg { color:#64748B; font-size:0.78rem; }
+</style>
+
+<!-- ═══════════════════════════════════════════════════════════ -->
+<!-- ═══ SOURCE forms — one per source system, toggled by JS ══ -->
+<!-- ═══════════════════════════════════════════════════════════ -->
+
+<!-- ── SQL Server / Azure SQL / MySQL source ── -->
+<div id="srcFormSql">
+  <div class="card">
+    <h3>
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#E67E22;">storage</span>
+      Source Database Connection <span style="font-size:0.72rem; color:#718096; font-weight:400;">(Source)</span>
+    </h3>
+    <p style="color:#718096; font-size:0.84rem; margin-bottom:14px;">Used by Assessment, Conversion, Migration and Auto-Discover.</p>
+    <div class="form-grid">
+      <div class="form-group">
+        <label>Host / Server</label>
+        <input type="text" id="srcHost" placeholder="myserver.database.windows.net">
+      </div>
+      <div class="form-group">
+        <label>Port</label>
+        <input type="number" id="srcPort" value="1433">
+      </div>
+      <div class="form-group">
+        <label>Database</label>
+        <input type="text" id="srcDatabase" placeholder="MyDB">
+      </div>
+      <div class="form-group">
+        <label>Username</label>
+        <input type="text" id="srcUser">
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" id="srcPassword">
+        <small style="color:#718096; font-size:0.75rem;">Test Connection fetches the password from Azure Key Vault (falls back to the saved password if Key Vault is unreachable).</small>
+      </div>
+    </div>
+    <div class="switch-row" style="margin-top:12px;">
+      <label class="switch"><input type="checkbox" id="srcSSL"><span class="slider"></span></label>
+      <span style="font-size:0.85rem;">Use SSL</span>
+    </div>
+    <div style="margin-top:16px; display:flex; gap:10px; align-items:center;">
+      <button class="btn btn-primary" onclick="testSourceConn()">
+        <span class="material-icons-outlined" style="font-size:16px">play_arrow</span>
+        Test Source Connection
+      </button>
+      <span id="srcStatus"></span>
+    </div>
+  </div>
+</div>
+
+<!-- ── Snowflake source (for Snowflake → Fabric) ── -->
+<div id="srcFormSnowflake" style="display:none;">
+  <div class="card">
+    <h3>
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">ac_unit</span>
+      Snowflake Connection <span style="font-size:0.72rem; color:#718096; font-weight:400;">(Source)</span>
+    </h3>
+    <div class="form-grid">
+      <div class="form-group">
+        <label>Account Identifier</label>
+        <input type="text" id="snowAccount" placeholder="xy12345.eu-west-1">
+      </div>
+      <div class="form-group">
+        <label>User</label>
+        <input type="text" id="snowUser">
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" id="snowPassword">
+        <small style="color:#718096; font-size:0.75rem;">Test Connection fetches the password from Azure Key Vault (falls back to the saved password if Key Vault is unreachable).</small>
+      </div>
+      <div class="form-group">
+        <label>Warehouse</label>
+        <input type="text" id="snowWarehouse" placeholder="COMPUTE_WH">
+      </div>
+      <div class="form-group">
+        <label>Role</label>
+        <input type="text" id="snowRole" placeholder="ACCOUNTADMIN">
+      </div>
+      <div class="form-group">
+        <label>Database <span style="font-weight:400; color:#94A3B8;">(optional)</span></label>
+        <input type="text" id="snowDatabase" placeholder="MY_DB">
+      </div>
+    </div>
+    <div style="margin-top:16px; display:flex; gap:10px; align-items:center;">
+      <button class="btn btn-primary" onclick="testSnowSource()">
+        <span class="material-icons-outlined" style="font-size:16px">play_arrow</span>
+        Test Connection
+      </button>
+      <span id="snowStatus"></span>
+    </div>
+  </div>
+</div>
+
+<!-- ── Azure Synapse Analytics source (for Synapse → Fabric) ── -->
+<div id="srcFormSynapse" style="display:none;">
+  <div class="card">
+    <h3>
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#0078D4;">hub</span>
+      Azure Synapse Analytics Connection <span style="font-size:0.72rem; color:#718096; font-weight:400;">(Source)</span>
+    </h3>
+    <p style="color:#718096; font-size:0.84rem; margin-bottom:14px;">Dedicated or serverless SQL pool endpoint.</p>
+    <div class="form-grid">
+      <div class="form-group">
+        <label>SQL Endpoint (Host)</label>
+        <input type="text" id="synHost" placeholder="yourworkspace.sql.azuresynapse.net">
+      </div>
+      <div class="form-group">
+        <label>Port</label>
+        <input type="number" id="synPort" value="1433">
+      </div>
+      <div class="form-group">
+        <label>Database</label>
+        <input type="text" id="synDatabase" placeholder="MySynapseDB">
+      </div>
+      <div class="form-group">
+        <label>Username</label>
+        <input type="text" id="synUser">
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" id="synPassword">
+        <small style="color:#718096; font-size:0.75rem;">Test Connection fetches the password from Azure Key Vault (falls back to the saved password if Key Vault is unreachable).</small>
+      </div>
+    </div>
+    <div class="switch-row" style="margin-top:12px;">
+      <label class="switch"><input type="checkbox" id="synSSL" checked><span class="slider"></span></label>
+      <span style="font-size:0.85rem;">Use SSL (Encrypt)</span>
+    </div>
+    <div style="margin-top:16px; display:flex; gap:10px; align-items:center;">
+      <button class="btn btn-primary" onclick="testSynapseSource()">
+        <span class="material-icons-outlined" style="font-size:16px">play_arrow</span>
+        Test Connection
+      </button>
+      <span id="synStatus"></span>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════════════════════════════════════════════════════════ -->
+<!-- ═══ DESTINATION forms — one per destination, toggled by JS ═ -->
+<!-- ═══════════════════════════════════════════════════════════ -->
+
+<!-- ── Snowflake destination ── -->
+<div id="dstFormSnowflake" style="display:none;">
+  <div class="card">
+    <h3>
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">cloud</span>
+      Snowflake Connection <span style="font-size:0.72rem; color:#718096; font-weight:400;">(Destination)</span>
+    </h3>
+    <div class="form-grid">
+      <div class="form-group">
+        <label>Account Identifier</label>
+        <input type="text" placeholder="xy12345.us-east-1" id="sfAccount">
+      </div>
+      <div class="form-group">
+        <label>User</label>
+        <input type="text" id="sfUser">
+      </div>
+      <div class="form-group">
+        <label>Password</label>
+        <input type="password" id="sfPassword">
+      </div>
+      <div class="form-group">
+        <label>Cloud Provider</label>
+        <select id="sfCloud">
+          <option value="aws">AWS</option>
+          <option value="azure">Azure</option>
+          <option value="gcp">GCP</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Region</label>
+        <input type="text" value="us-east-1" id="sfRegion">
+      </div>
+      <div class="form-group">
+        <label>Edition</label>
+        <select id="sfEdition">
+          <option value="standard">Standard</option>
+          <option value="enterprise" selected>Enterprise</option>
+          <option value="business_critical">Business Critical</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Role</label>
+        <input type="text" value="SYSADMIN" id="sfRole">
+      </div>
+    </div>
+    <div style="margin-top:16px; display:flex; gap:10px;">
+      <button class="btn btn-primary" onclick="testSnowflakeConn()">
+        <span class="material-icons-outlined" style="font-size:16px">play_arrow</span>
+        Test Connection
+      </button>
+      <span id="connStatus"></span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Warehouse Configuration</h3>
+    <div class="form-grid">
+      <div class="form-group">
+        <label>Warehouse Name</label>
+        <input type="text" value="MIGRATION_WH" id="whName">
+      </div>
+      <div class="form-group">
+        <label>Size</label>
+        <select id="whSize">
+          <option>X-Small</option>
+          <option>Small</option>
+          <option selected>Medium</option>
+          <option>Large</option>
+          <option>X-Large</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Auto-Suspend (seconds)</label>
+        <input type="number" value="300" id="whAutoSuspend">
+      </div>
+    </div>
+    <div style="margin-top:12px;" class="switch-row">
+      <label class="switch">
+        <input type="checkbox" checked id="whAutoResume">
+        <span class="slider"></span>
+      </label>
+      <span style="font-size:0.85rem;">Auto-Resume</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Target Database &amp; Schemas</h3>
+    <p style="color:#718096; font-size:0.84rem; margin-bottom:14px;">Define the target databases and all schemas. Layer schemas (RAW/BRONZE/SILVER) are auto-added when metadata-driven mode is ON.</p>
+
+    <div style="margin-bottom:18px;">
+      <label style="font-weight:600; font-size:0.88rem;">Databases to Create</label>
+      <p style="color:#718096; font-size:0.8rem; margin-bottom:8px;">One or more Snowflake databases. The first database is used as the primary migration target.</p>
+      <div id="dbList"></div>
+      <div style="display:flex; gap:8px; margin-top:8px;">
+        <input type="text" id="newDbName" placeholder="DATABASE_NAME" style="max-width:200px; text-transform:uppercase;">
+        <button class="btn btn-sm" onclick="addDatabase()" style="padding:6px 14px; font-size:0.82rem;">
+          <span class="material-icons-outlined" style="font-size:14px">add</span> Add Database
+        </button>
+      </div>
+    </div>
+
+    <div style="margin-top:16px;">
+      <label style="font-weight:600; font-size:0.88rem;">Schemas to Create</label>
+      <p style="color:#718096; font-size:0.8rem; margin-bottom:8px;">Select a database, then add schemas inside it.</p>
+      <div id="schemaList"></div>
+      <div style="display:flex; gap:8px; margin-top:8px; align-items:center;">
+        <select id="schemaDbSelect" style="max-width:200px; font-size:0.82rem;"></select>
+        <input type="text" id="newSchemaName" placeholder="SCHEMA_NAME" style="max-width:200px; text-transform:uppercase;">
+        <button class="btn btn-sm" onclick="addSchema()" style="padding:6px 14px; font-size:0.82rem;">
+          <span class="material-icons-outlined" style="font-size:14px">add</span> Add Schema
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>
+      <span class="material-icons-outlined" style="font-size:20px; vertical-align:middle;">layers</span>
+      Metadata-Driven Architecture
+    </h3>
+    <p style="color:#718096; font-size:0.84rem; margin-bottom:12px;">Enable a layered data architecture. Each table gets a per-table migration job defined by metadata — supporting full and incremental loads across <strong>RAW → BRONZE → SILVER</strong> layers.</p>
+
+    <div class="switch-row" style="margin-bottom:16px;">
+      <label class="switch">
+        <input type="checkbox" id="mdEnabled" onchange="toggleMetadataSection()">
+        <span class="slider"></span>
+      </label>
+      <span style="font-size:0.88rem; font-weight:600;">Enable Metadata-Driven Mode</span>
+    </div>
+
+    <div id="mdSection" style="display:none;">
+      <div style="margin-bottom:20px;">
+        <h4 style="font-size:0.92rem; margin-bottom:10px;">Layer Schema Mapping</h4>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>RAW Layer Schema</label>
+            <input type="text" value="RAW" id="layerRaw" style="text-transform:uppercase;">
+            <small style="color:#718096; font-size:0.75rem;">Landing zone — exact copy from source</small>
+          </div>
+          <div class="form-group">
+            <label>BRONZE Layer Schema</label>
+            <input type="text" value="BRONZE" id="layerBronze" style="text-transform:uppercase;">
+            <small style="color:#718096; font-size:0.75rem;">Cleansed, typed, deduped</small>
+          </div>
+          <div class="form-group">
+            <label>SILVER Layer Schema</label>
+            <input type="text" value="SILVER" id="layerSilver" style="text-transform:uppercase;">
+            <small style="color:#718096; font-size:0.75rem;">Business-ready, conformed</small>
+          </div>
+        </div>
+      </div>
+      <p style="color:#718096; font-size:0.84rem;">Per-table job configuration has moved to <a href="/job-configuration" style="color:#D30E8C; font-weight:600;">Job Configuration</a>.</p>
+    </div>
+  </div>
+
+  <div style="display:flex; gap:10px; margin-top:8px;">
+    <button class="btn btn-primary" onclick="saveSettings()">
+      <span class="material-icons-outlined" style="font-size:16px">save</span>
+      Save Settings
+    </button>
+    <button class="btn btn-success" onclick="deploy()">
+      <span class="material-icons-outlined" style="font-size:16px">cloud_upload</span>
+      Deploy Resources
+    </button>
+  </div>
+  <div id="statusMsg" style="margin-top:12px;"></div>
+</div>
+
+<!-- ── Fabric destination ── -->
+<div id="dstFormFabric" style="display:none;">
+  <div class="card">
+    <h3>
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#582873;">hexagon</span>
+      Microsoft Fabric <span style="font-size:0.72rem; color:#718096; font-weight:400;">(Destination)</span>
+    </h3>
+    <p style="color:#718096; font-size:0.84rem; margin-bottom:14px;">Target a Fabric Lakehouse (OneLake / Delta) or Warehouse. Authentication uses an Entra ID service principal.</p>
+    <div class="form-grid">
+      <div class="form-group">
+        <label>Workspace (name or GUID)</label>
+        <input type="text" id="fabWorkspace" placeholder="Analytics Workspace">
+      </div>
+      <div class="form-group">
+        <label>Target Type</label>
+        <select id="fabItemType" onchange="toggleFabTarget()">
+          <option value="lakehouse">Lakehouse</option>
+          <option value="warehouse">Warehouse</option>
+        </select>
+      </div>
+      <div class="form-group" id="fabLakehouseGroup">
+        <label>Lakehouse</label>
+        <input type="text" id="fabLakehouse" placeholder="bronze_lakehouse">
+      </div>
+      <div class="form-group" id="fabWarehouseGroup" style="display:none;">
+        <label>Warehouse</label>
+        <input type="text" id="fabWarehouse" placeholder="analytics_wh">
+      </div>
+      <div class="form-group">
+        <label>Target Schema</label>
+        <input type="text" id="fabSchema" value="dbo">
+      </div>
+    </div>
+
+    <h4 style="font-size:0.9rem; margin:18px 0 10px;">Authentication (Entra ID Service Principal)</h4>
+    <div class="form-grid">
+      <div class="form-group">
+        <label>Tenant ID</label>
+        <input type="text" id="fabTenant" placeholder="00000000-0000-0000-0000-000000000000">
+      </div>
+      <div class="form-group">
+        <label>Client ID</label>
+        <input type="text" id="fabClientId">
+      </div>
+      <div class="form-group">
+        <label>Client Secret</label>
+        <input type="password" id="fabClientSecret" disabled placeholder="Managed in Azure Key Vault">
+        <small style="color:#718096; font-size:0.75rem;">Never stored here — always fetched from Azure Key Vault (kv-dbxmigrator-west3) whenever a connection needs to authenticate.</small>
+      </div>
+      <div class="form-group">        <label>OneLake Endpoint</label>
+        <input type="text" id="fabEndpoint" value="https://onelake.dfs.fabric.microsoft.com">
+      </div>
+    </div>
+
+    <div style="margin-top:16px; display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+      <button class="btn btn-primary" onclick="testFabric()">
+        <span class="material-icons-outlined" style="font-size:16px">play_arrow</span>
+        Test Connection
+      </button>
+      <button class="btn btn-outline" onclick="validateFabric()">
+        <span class="material-icons-outlined" style="font-size:16px">verified</span>
+        Validate Workspace &amp; Permissions
+      </button>
+      <button class="btn btn-outline" onclick="downloadSparkNotebook()" title="Download the generated Spark notebook to manually import into Fabric once — needed if your tenant blocks service-principal notebook creation (HTTP 403 FeatureNotAvailable)" style="padding:4px 10px; font-size:0.78rem;">
+        <span class="material-icons-outlined" style="font-size:14px">download</span> Export Spark Notebook
+      </button>
+      <span id="fabStatus"></span>
+    </div>
+
+    <div id="fabChecks" style="margin-top:16px; display:none;">
+      <div class="check-row pending" id="chk-workspace">
+        <span class="material-icons-outlined ico" style="color:#CBD5E1;">radio_button_unchecked</span>
+        <div><div class="check-label">Workspace</div><div class="check-msg">Not checked yet.</div></div>
+      </div>
+      <div class="check-row pending" id="chk-lakehouse">
+        <span class="material-icons-outlined ico" style="color:#CBD5E1;">radio_button_unchecked</span>
+        <div><div class="check-label">Lakehouse / Warehouse</div><div class="check-msg">Not checked yet.</div></div>
+      </div>
+      <div class="check-row pending" id="chk-permissions">
+        <span class="material-icons-outlined ico" style="color:#CBD5E1;">radio_button_unchecked</span>
+        <div><div class="check-label">Permissions</div><div class="check-msg">Not checked yet.</div></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Medallion Layer Mapping (Snowflake → Fabric) ── -->
+  <div class="card">
+    <h3>
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#B7791F;">account_tree</span>
+      Layer Mapping <span id="lyrHeaderSub" style="font-size:0.72rem; color:#718096; font-weight:400;">(Snowflake source → Fabric destination)</span>
+    </h3>
+    <p id="lyrDesc" style="color:#718096; font-size:0.84rem; margin-bottom:14px;">
+      Pick the Fabric destination for each layer, then map each Snowflake source schema to a layer. Only <strong>Bronze</strong> is migrated (RAW folds into Bronze); Silver/Gold are rebuilt in Fabric. Saved to config for a repeatable migration.
+    </p>
+
+    <div style="display:flex; align-items:center; gap:10px; margin-bottom:8px;">
+      <strong style="font-size:0.88rem;">1. Fabric destinations</strong>
+      <button class="btn btn-outline" style="padding:4px 12px; font-size:0.8rem;" onclick="discoverItems()">
+        <span class="material-icons-outlined" style="font-size:14px">cloud_sync</span> Discover from Fabric
+      </button>
+      <span id="itemsStatus" style="font-size:0.78rem;"></span>
+    </div>
+    <div class="form-grid">
+      <div class="form-group">
+        <label>Bronze Lakehouse</label>
+        <input type="text" id="lyrBronze" list="lakehouseOpts" placeholder="bronze_lh">
+      </div>
+      <div class="form-group">
+        <label>Silver Lakehouse</label>
+        <input type="text" id="lyrSilver" list="lakehouseOpts" placeholder="silver_lh">
+      </div>
+      <div class="form-group" style="display:none;">
+        <label>Gold Warehouse</label>
+        <input type="text" id="lyrGold" list="warehouseOpts" placeholder="gold_wh">
+      </div>
+      <div class="form-group">
+        <label>Control Lakehouse <span style="font-weight:400;color:#94A3B8;">(metadata store)</span></label>
+        <input type="text" id="lyrControl" list="lakehouseOpts" placeholder="LH_Control">
+      </div>
+    </div>
+    <p style="color:#718096; font-size:0.78rem; margin-top:6px;">
+      <strong>Control Lakehouse</strong> holds operational metadata (Job Configuration, watermarks, schedules, validation plans/history) as Delta tables — the durable, primary source of truth for these carts.
+    </p>
+    <div style="display:flex; align-items:center; gap:10px; margin-top:8px; flex-wrap:wrap;">
+      <button class="btn btn-outline" style="padding:6px 12px; font-size:0.8rem;" onclick="initControlTables()">
+        <span class="material-icons-outlined" style="font-size:14px">table_chart</span> Initialize Control Tables
+      </button>
+      <button class="btn btn-outline" style="padding:6px 12px; font-size:0.8rem;" onclick="loadControlStatus()">
+        <span class="material-icons-outlined" style="font-size:14px">refresh</span> Check Status
+      </button>
+      <span id="controlInitStatus" style="font-size:0.8rem;"></span>
+    </div>
+    <div id="controlTableStatus" style="margin-top:8px; display:none;">
+      <table class="map-grid" style="width:auto;">
+        <tbody id="controlTableStatusBody"></tbody>
+      </table>
+    </div>
+    <datalist id="lakehouseOpts"></datalist>
+    <datalist id="warehouseOpts"></datalist>
+
+    <div style="display:flex; align-items:flex-end; gap:10px; margin:18px 0 8px; flex-wrap:wrap;">
+      <strong style="font-size:0.88rem;">2. Source schema → layer</strong>
+      <div class="form-group" style="min-width:200px;">
+        <label id="mapDbLabel">Snowflake Database</label>
+        <select id="mapDb"><option value="">— load databases —</option></select>
+      </div>
+      <button class="btn btn-outline" style="padding:6px 12px; font-size:0.8rem;" onclick="loadMapDatabases()">
+        <span class="material-icons-outlined" style="font-size:14px">refresh</span> Load DBs
+      </button>
+      <button class="btn btn-outline" style="padding:6px 12px; font-size:0.8rem;" onclick="loadSchemasForMap()">
+        <span class="material-icons-outlined" style="font-size:14px">search</span> Load Schemas
+      </button>
+    </div>
+    <div style="overflow:auto;">
+      <table class="map-grid" id="mapGrid" style="display:none;">
+        <thead><tr><th id="mapSchemaHeader">Snowflake Schema</th><th>→ Fabric Layer</th><th>Destination</th></tr></thead>
+        <tbody id="mapGridBody"></tbody>
+      </table>
+    </div>
+
+    <div style="margin-top:16px; display:flex; gap:10px; align-items:center;">
+      <button class="btn btn-primary" onclick="saveLayers()">
+        <span class="material-icons-outlined" style="font-size:16px">save</span> Save Layer Mapping
+      </button>
+      <span id="lyrStatus"></span>
+    </div>
+  </div>
+
+  <div style="display:flex; gap:10px; margin-top:8px; align-items:center;">
+    <button class="btn btn-primary" onclick="saveFabricAll()">
+      <span class="material-icons-outlined" style="font-size:16px">save</span>
+      Save Connections
+    </button>
+  </div>
+  <div id="fabSaveMsg" style="margin-top:12px;"></div>
+</div>
+
+</div> <!-- /#settingsTab-connection -->
+
+<div id="settingsTab-chatbot" class="settings-tab-panel" style="display:none;">
+
+<!-- ═══════ ChatBot Config: real Fabric Data Agent ("FabricBridge") ═══════ -->
+<div class="card" id="fabricBridgeCard">
+  <h3 style="margin-bottom:6px;">
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">smart_toy</span>
+    Real Fabric Data Agent (FabricBridge) <span style="font-size:0.72rem; color:#718096; font-weight:400;">(optional, opt-in)</span>
+  </h3>
+  <div class="form-grid">
+    <div class="form-group">
+      <label>Enabled</label>
+      <select id="fbaEnabled">
+        <option value="">Use environment variable default</option>
+        <option value="true">Enabled</option>
+        <option value="false">Disabled</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>Workspace ID</label>
+      <input type="text" id="fbaWorkspaceId" placeholder="e.g. 00000000-0000-0000-0000-000000000000">
+    </div>
+    <div class="form-group">
+      <label>Data Agent ID</label>
+      <input type="text" id="fbaAgentId" placeholder="e.g. 00000000-0000-0000-0000-000000000000">
+    </div>
+    <div class="form-group">
+      <label>Timeout (seconds) <span style="font-weight:400; color:#94A3B8;">(optional)</span></label>
+      <input type="number" id="fbaTimeout" placeholder="25" min="1" step="1">
+    </div>
+  </div>
+  <div style="display:flex; gap:10px; margin-top:8px; align-items:center;">
+    <button class="btn btn-primary" onclick="saveFabricBridgeConfig()">
+      <span class="material-icons-outlined" style="font-size:16px">save</span>
+      Save
+    </button>
+  </div>
+  <div id="fbaStatus" style="margin-top:12px; font-size:0.85rem;"></div>
+</div>
+
+<!-- ═══════ Danger Zone: clean all layer data ═══════ -->
+<div class="card" id="dangerZoneCard" style="border:1px solid #FEB2B2; background:#FFF5F5;">
+  <h3 style="margin-bottom:6px; color:#C53030;">
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle;">warning</span>
+    Danger Zone
+  </h3>
+  <p style="font-size:0.85rem; color:#742A2A; margin-bottom:14px;">
+    Permanently delete every Delta table's data AND raw landing files in <strong>LH_Control</strong>,
+    <strong>Bronze</strong> and <strong>Silver</strong> — job history, watermarks, schedules,
+    migrated tables, and the <code>Files/bronze/&lt;source&gt;/&lt;table&gt;/&lt;run_id&gt;/</code>
+    landing folders. The Lakehouse items themselves and your layer mapping are kept, so you can
+    re-run migrations afterward. This cannot be undone.
+  </p>
+  <button class="btn" style="background:#C53030; color:#fff;" onclick="cleanAllLayers()">
+    <span class="material-icons-outlined" style="font-size:16px">delete_forever</span>
+    Clean All Data (Bronze + Silver + Control)
+  </button>
+  <div id="cleanAllStatus" style="margin-top:12px; font-size:0.85rem;"></div>
+</div>
+
+</div> <!-- /#settingsTab-chatbot -->
+
+<!-- ═══════ Unified Next action (both combos) ═══════ -->
+<div style="display:flex; gap:10px; margin-top:16px; align-items:center;" id="nextRow">
+  <button class="btn btn-success" id="nextBtn" onclick="goNext()" disabled
+          style="opacity:0.5; cursor:not-allowed;"
+          title="Validate both connections to continue">
+    Next: Assessment
+    <span class="material-icons-outlined" style="font-size:16px">arrow_forward</span>
+  </button>
+  <span id="nextHint" style="font-size:0.82rem; color:#718096;">Test/validate both the source and destination connections above to enable Next.</span>
+</div>
+
+<style>
+  .settings-tabs {
+    display:flex; gap:4px; margin-bottom:18px; border-bottom:2px solid #E2E8F0;
+  }
+  .settings-tab {
+    display:flex; align-items:center; gap:6px; padding:10px 18px; border:none; background:none;
+    cursor:pointer; font-size:0.9rem; font-weight:600; color:#718096;
+    border-bottom:2px solid transparent; margin-bottom:-2px; transition:color 0.15s, border-color 0.15s;
+  }
+  .settings-tab:hover { color:#D30E8C; }
+  .settings-tab.active { color:#582873; border-bottom-color:#D30E8C; }
+  .settings-tab .material-icons-outlined { font-size:18px; }
+  .schema-chip, .db-chip {
+    display:inline-flex; align-items:center; gap:4px; padding:4px 10px;
+    border-radius:6px; font-size:0.82rem; font-weight:600; margin:3px 4px 3px 0;
+  }
+  .schema-chip { background:#FDF2F8; border:1px solid #F7CDE5; color:#8A1F78; }
+  .db-chip { background:#F0FFF4; border:1px solid #C6F6D5; color:#276749; }
+  .schema-chip .remove, .db-chip .remove { cursor:pointer; color:#A0AEC0; font-size:14px; }
+  .schema-chip .remove:hover, .db-chip .remove:hover { color:#E53E3E; }
+  .map-grid { width:100%; border-collapse:collapse; font-size:0.84rem; }
+  .map-grid th { text-align:left; padding:8px 12px; color:#64748B; border-bottom:2px solid #E2E8F0; font-weight:600; }
+  .map-grid td { padding:6px 12px; border-bottom:1px solid #EDF2F7; }
+  .map-grid select { padding:6px 10px; border:1px solid #E2E8F0; border-radius:6px; font-size:0.82rem; }
+  .map-grid .dest { color:#718096; font-size:0.8rem; }
+</style>
+
+<script>
+const API = '/api';
+const CID = 'default';
+
+/* Download the generated Spark notebook so it can be manually imported
+   once via the Fabric UI (New item -> Notebook, or Import) — the
+   workaround for tenants that block service-principal writes to item
+   definitions (HTTP 403 FeatureNotAvailable on notebook create/update).
+   After a one-time manual import, "Run via Fabric Spark" (on the Data
+   Migration page) automatically reuses the existing notebook instead of
+   trying to create/update it. */
+function downloadSparkNotebook() {
+  window.location.href = '/api/fabric/' + CID + '/job/spark-notebook/export';
+}
+
+/* ── Central source/destination registry (mirrors config/migration_paths.yaml) ── */
+const SOURCE_META = {
+  azure_sql:     { label: 'Azure SQL',               icon: 'storage' },
+  sql_server:    { label: 'SQL Server',               icon: 'storage' },
+  mysql:         { label: 'MySQL',                    icon: 'storage' },
+  snowflake:     { label: 'Snowflake',                icon: 'ac_unit' },
+  azure_synapse: { label: 'Azure Synapse Analytics',  icon: 'hub' },
+};
+const DEST_META = {
+  snowflake: { label: 'Snowflake',         icon: 'ac_unit' },
+  fabric:    { label: 'Microsoft Fabric',  icon: 'hexagon' },
+};
+/* Only these combinations are implemented today. */
+function isSupportedCombo(src, dst) {
+  if (dst === 'snowflake') return ['azure_sql', 'sql_server', 'mysql'].includes(src);
+  if (dst === 'fabric') return src === 'snowflake' || src === 'azure_synapse' || src === 'sql_server' || src === 'azure_sql';
+  return false;
+}
+function migrationPathFor(src, dst) {
+  if (dst === 'snowflake') return 'sql_to_snowflake';
+  if (dst === 'fabric') {
+    if (src === 'snowflake') return 'snowflake_to_fabric';
+    if (src === 'azure_synapse') return 'synapse_to_fabric';
+    if (src === 'sql_server' || src === 'azure_sql') return 'sqlserver_to_fabric';
+  }
+  return null;
+}
+
+let _srcOk = false;
+let _dstOk = false;
+
+function updateNextBtn() {
+  const btn = document.getElementById('nextBtn');
+  const hint = document.getElementById('nextHint');
+  if (_srcOk && _dstOk) {
+    btn.disabled = false; btn.style.opacity = '1'; btn.style.cursor = 'pointer';
+    btn.title = 'Continue to Assessment';
+    hint.textContent = 'Both connections validated — ready to continue.';
+    hint.style.color = '#2ECC71';
+  } else {
+    btn.disabled = true; btn.style.opacity = '0.5'; btn.style.cursor = 'not-allowed';
+    btn.title = 'Validate both connections to continue';
+    hint.textContent = 'Test/validate both the source and destination connections above to enable Next.';
+    hint.style.color = '#718096';
+  }
+}
+function goNext() { if (_srcOk && _dstOk) window.location.href = '/assessment'; }
+
+/* ── Dynamic form + indicator switching (no page reload) ── */
+function updateIndicator(src, dst) {
+  const sm = SOURCE_META[src] || { label: src, icon: 'storage' };
+  const dm = DEST_META[dst] || { label: dst, icon: 'cloud' };
+  const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  set('pfSrcLabel', sm.label); set('pfSrcIcon', sm.icon);
+  set('pfDstLabel', dm.label); set('pfDstIcon', dm.icon);
+  // Sidebar brand + chip (defined in layout.html) — kept in sync without a reload.
+  // sidebarPathSmall is static ("Sync2Fab" branding) and intentionally not updated here.
+  set('sidebarSrcLabel', sm.label); set('sidebarSrcIcon', sm.icon);
+  set('sidebarDstLabel', dm.label); set('sidebarDstIcon', dm.icon);
+  set('sidebarDstAvatarIcon', dm.icon);
+  updateLayerMapLabels(sm.label);
+}
+
+function updateLayerMapLabels(srcLabel) {
+  const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
+  set('lyrHeaderSub', `(${srcLabel} source → Fabric destination)`);
+  set('mapDbLabel', `${srcLabel} Database`);
+  set('mapSchemaHeader', `${srcLabel} Schema`);
+  const desc = document.getElementById('lyrDesc');
+  if (desc) {
+    desc.innerHTML = `Pick the Fabric destination for each layer, then map each ${srcLabel} source schema to a layer. Only <strong>Bronze</strong> is migrated (RAW folds into Bronze); Silver/Gold are rebuilt in Fabric. Saved to config for a repeatable migration.`;
+  }
+}
+
+function applyFormVisibility(src, dst, supported) {
+  const isSqlSrc = src === 'sql_server' || src === 'azure_sql';
+  document.getElementById('srcFormSql').style.display = (supported && (dst === 'snowflake' || (dst === 'fabric' && isSqlSrc))) ? '' : 'none';
+  document.getElementById('srcFormSnowflake').style.display = (supported && dst === 'fabric' && src === 'snowflake') ? '' : 'none';
+  document.getElementById('srcFormSynapse').style.display = (supported && dst === 'fabric' && src === 'azure_synapse') ? '' : 'none';
+  document.getElementById('dstFormSnowflake').style.display = (supported && dst === 'snowflake') ? '' : 'none';
+  document.getElementById('dstFormFabric').style.display = (supported && dst === 'fabric') ? '' : 'none';
+  document.getElementById('nextRow').style.display = supported ? '' : 'none';
+  document.getElementById('unsupportedBanner').style.display = supported ? 'none' : '';
+}
+
+let _pathSaveTimer = null;
+async function onPathChange() {
+  const src = document.getElementById('srcSystemSelect').value;
+  const dst = document.getElementById('dstSystemSelect').value;
+  const supported = isSupportedCombo(src, dst);
+
+  updateIndicator(src, dst);
+  applyFormVisibility(src, dst, supported);
+  renderKeyVaultSecretNames();
+  _srcOk = false; _dstOk = false; updateNextBtn();
+
+  const msg = document.getElementById('pathMsg');
+  if (!supported) { msg.innerHTML = ''; return; }
+
+  const migrationPath = migrationPathFor(src, dst);
+  msg.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Switching path…</span>';
+  // Debounce rapid dropdown changes into a single save.
+  clearTimeout(_pathSaveTimer);
+  _pathSaveTimer = setTimeout(async () => {
+    try {
+      const r = await fetch(API + '/migration-path/' + CID, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ migration_path: migrationPath, source_type: src })
+      });
+      if (!r.ok) throw new Error('Failed');
+      msg.innerHTML = '<span style="color:#2ECC71">&#10003; Path updated — no reload needed.</span>';
+      // Load whichever connection state exists for the newly selected path.
+      loadAllConnections();
+    } catch (e) {
+      msg.innerHTML = '<span style="color:#E74C3C">&#10007; Could not switch path.</span>';
+    }
+  }, 250);
+}
+
+async function loadAllConnections() {
+  const src = document.getElementById('srcSystemSelect').value;
+  const dst = document.getElementById('dstSystemSelect').value;
+  if (dst === 'snowflake') { renderDatabases(); renderSchemas(); await loadSettings(); }
+  if (dst === 'fabric') {
+    await loadFabricSettings();
+    loadLayers();
+    // NOTE: loadMapDatabases()/loadControlStatus() are intentionally NOT
+    // auto-run here. Both open a LIVE connection (source DB over pyodbc,
+    // or Fabric OneLake over HTTPS) which can take 20-30s to time out
+    // when the configured system is slow/unreachable — that made every
+    // Settings page load feel hung. Both already have manual "Load DBs" /
+    // "Check Status" buttons; use those on demand instead.
+    const mapDbEl = document.getElementById('mapDb');
+    if (mapDbEl) mapDbEl.innerHTML = '<option value="">— click \'Load DBs\' —</option>';
+    const ctrlEl = document.getElementById('controlInitStatus');
+    if (ctrlEl) ctrlEl.innerHTML = '<span style="color:#94A3B8;">Click \'Check Status\' to check LH_Control tables.</span>';
+  }
+}
+
+
+/* ═══════ SQL / Azure SQL / MySQL source ═══════ */
+let SRC_ID = '';
+
+function parseError(err) {
+  if (typeof err === 'string') return err;
+  if (err && err.detail) {
+    if (typeof err.detail === 'string') return err.detail;
+    if (Array.isArray(err.detail)) return err.detail.map(e => (e.loc ? e.loc.join('.') + ': ' : '') + (e.msg || '')).join('; ');
+  }
+  return JSON.stringify(err);
+}
+
+function getSourcePayload() {
+  const db = document.getElementById('srcDatabase').value.trim();
+  SRC_ID = SRC_ID || (db + '_src').toLowerCase().replace(/[^a-z0-9_]/g, '_');
+  return {
+    client_id: CID, source_id: SRC_ID,
+    source_type: document.getElementById('srcSystemSelect').value,
+    host: document.getElementById('srcHost').value.trim(),
+    port: parseInt(document.getElementById('srcPort').value) || 1433,
+    database: db,
+    username: document.getElementById('srcUser').value.trim(),
+    password: document.getElementById('srcPassword').value,
+    use_ssl: document.getElementById('srcSSL').checked,
+    extra_params: {}
+  };
+}
+
+const SQL_SOURCE_TYPES = ['azure_sql', 'sql_server', 'mysql'];
+
+/* Fill the SQL source form from saved sources, preferring the selected type. */
+function fillSqlSourceForm(sources, preferType) {
+  const list = (sources || []).map(s => s.connection || s);
+  const c = list.find(x => x.source_type === preferType)
+         || list.find(x => SQL_SOURCE_TYPES.includes(x.source_type));
+  if (!c) return;
+  SRC_ID = c.source_id || SRC_ID;
+  const set = (id, v) => { const el = document.getElementById(id); if (el && v !== undefined && v !== null && v !== '') el.value = v; };
+  set('srcHost', c.host); set('srcPort', c.port); set('srcDatabase', c.database);
+  set('srcUser', c.username); set('srcPassword', c.password);
+  const ssl = document.getElementById('srcSSL'); if (ssl && c.use_ssl !== undefined) ssl.checked = !!c.use_ssl;
+}
+
+async function saveSourceSilent() {
+  const body = getSourcePayload();
+  const r = await fetch(`${API}/settings/${CID}/source`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body)
+  });
+  if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(parseError(e)); }
+  return await r.json();
+}
+
+async function testSourceConn() {
+  const el = document.getElementById('srcStatus');
+  if (!document.getElementById('srcHost').value.trim() || !document.getElementById('srcDatabase').value.trim() ||
+      !document.getElementById('srcUser').value.trim()) {
+    el.innerHTML = '<span style="color:#E74C3C">Host, Database and Username are required.</span>'; return;
+  }
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Testing source connection…</span>';
+  try {
+    // Password is never sent from the browser — it is fetched from Azure
+    // Key Vault (kv-dbxmigrator-west3) on the server during this call.
+    const cfg = {
+      source_type: document.getElementById('srcSystemSelect').value,
+      host: document.getElementById('srcHost').value.trim(),
+      port: parseInt(document.getElementById('srcPort').value) || 1433,
+      database: document.getElementById('srcDatabase').value.trim(),
+      username: document.getElementById('srcUser').value.trim(),
+      use_ssl: document.getElementById('srcSSL').checked
+    };
+    const r = await fetch(`${API}/settings/${CID}/connection-config/source/test`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(cfg)
+    });
+    const d = await r.json();
+    _srcOk = !!d.success;
+    if (d.success) {
+      el.innerHTML = '<span style="color:#2ECC71">&#10003; ' + d.message + (d.server_version ? ' (v' + d.server_version + ')' : '') + '</span>';
+    } else {
+      el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + d.message + '</span>';
+    }
+  } catch (e) {
+    _srcOk = false;
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+  updateNextBtn();
+}
+
+/* ═══════ Snowflake source (for Snowflake → Fabric) ═══════ */
+const SNOW_SRC_ID = 'snowflake_src';
+
+function snowPayload() {
+  return {
+    client_id: CID, source_id: SNOW_SRC_ID, source_type: 'snowflake',
+    account: document.getElementById('snowAccount').value.trim(),
+    username: document.getElementById('snowUser').value.trim(),
+    password: document.getElementById('snowPassword').value,
+    warehouse: document.getElementById('snowWarehouse').value.trim() || null,
+    role: document.getElementById('snowRole').value.trim() || null,
+    database: document.getElementById('snowDatabase').value.trim() || '',
+    host: '', extra_params: {}
+  };
+}
+async function testSnowSource() {
+  const el = document.getElementById('snowStatus');
+  const account = document.getElementById('snowAccount').value.trim();
+  const username = document.getElementById('snowUser').value.trim();
+  if (!account) { el.innerHTML = '<span style="color:#E74C3C">Account is required.</span>'; return; }
+  if (!username) { el.innerHTML = '<span style="color:#E74C3C">User is required.</span>'; return; }
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Connecting to Snowflake…</span>';
+  try {
+    // Password is never sent from the browser — it is fetched from Azure
+    // Key Vault (kv-dbxmigrator-west3) on the server during this call.
+    const cfg = {
+      source_type: 'snowflake', account, username,
+      warehouse: document.getElementById('snowWarehouse').value.trim() || null,
+      role: document.getElementById('snowRole').value.trim() || null,
+      database: document.getElementById('snowDatabase').value.trim() || ''
+    };
+    const r = await fetch(`${API}/settings/${CID}/connection-config/source/test`, {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(cfg)
+    });
+    const d = await r.json();
+    _srcOk = !!d.success;
+    el.innerHTML = d.success
+      ? '<span style="color:#2ECC71">&#10003; ' + d.message + '</span>'
+      : '<span style="color:#E74C3C">&#10007; ' + d.message + '</span>';
+  } catch (e) {
+    _srcOk = false;
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; Network error — is the server running?</span>';
+  }
+  updateNextBtn();
+}
+
+/* ═══════ Azure Synapse Analytics source (for Synapse → Fabric) ═══════ */
+function synapsePayload() {
+  return {
+    client_id: CID, source_id: 'synapse_src', source_type: 'azure_synapse',
+    host: document.getElementById('synHost').value.trim(),
+    port: parseInt(document.getElementById('synPort').value) || 1433,
+    database: document.getElementById('synDatabase').value.trim(),
+    username: document.getElementById('synUser').value.trim(),
+    password: document.getElementById('synPassword').value,
+    use_ssl: document.getElementById('synSSL').checked,
+    extra_params: {}
+  };
+}
+async function testSynapseSource() {
+  const el = document.getElementById('synStatus');
+  const host = document.getElementById('synHost').value.trim();
+  const username = document.getElementById('synUser').value.trim();
+  if (!host) { el.innerHTML = '<span style="color:#E74C3C">SQL Endpoint (host) is required.</span>'; return; }
+  if (!username) { el.innerHTML = '<span style="color:#E74C3C">Username is required.</span>'; return; }
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Connecting to Synapse…</span>';
+  try {
+    // Password is never sent from the browser — it is fetched from Azure
+    // Key Vault (kv-dbxmigrator-west3) on the server during this call.
+    const cfg = {
+      source_type: 'azure_synapse', host,
+      port: parseInt(document.getElementById('synPort').value) || 1433,
+      database: document.getElementById('synDatabase').value.trim(),
+      username,
+      use_ssl: document.getElementById('synSSL').checked
+    };
+    const r = await fetch(`${API}/settings/${CID}/connection-config/source/test`, {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(cfg)
+    });
+    const d = await r.json();
+    _srcOk = !!d.success;
+    el.innerHTML = d.success
+      ? '<span style="color:#2ECC71">&#10003; ' + d.message + '</span>'
+      : '<span style="color:#E74C3C">&#10007; ' + d.message + '</span>';
+  } catch (e) {
+    _srcOk = false;
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; Network error — is the server running?</span>';
+  }
+  updateNextBtn();
+}
+
+/* ═══════ Fabric destination ═══════ */
+function toggleFabTarget() {
+  const t = document.getElementById('fabItemType').value;
+  document.getElementById('fabLakehouseGroup').style.display = t === 'lakehouse' ? '' : 'none';
+  document.getElementById('fabWarehouseGroup').style.display = t === 'warehouse' ? '' : 'none';
+}
+function fabPayload() {
+  return {
+    client_id: CID,
+    workspace: document.getElementById('fabWorkspace').value.trim(),
+    item_type: document.getElementById('fabItemType').value,
+    lakehouse: document.getElementById('fabLakehouse').value.trim() || null,
+    warehouse: document.getElementById('fabWarehouse').value.trim() || null,
+    target_schema: document.getElementById('fabSchema').value.trim() || 'dbo',
+    auth_method: 'service_principal',
+    tenant_id: document.getElementById('fabTenant').value.trim() || null,
+    aad_client_id: document.getElementById('fabClientId').value.trim() || null,
+    // Client Secret is intentionally NEVER sent here — it is always
+    // resolved from Azure Key Vault on the server at the moment it's
+    // actually needed (test/validate/discover/control status/etc.), never
+    // stored in the client config file.
+    aad_client_secret: null,
+    onelake_endpoint: document.getElementById('fabEndpoint').value.trim() || 'https://onelake.dfs.fabric.microsoft.com',
+    extra_params: {}
+  };
+}
+function fabConnectionConfigPayload() {
+  return {
+    destination_type: 'fabric',
+    workspace: document.getElementById('fabWorkspace').value.trim(),
+    item_type: document.getElementById('fabItemType').value,
+    lakehouse: document.getElementById('fabLakehouse').value.trim() || null,
+    warehouse: document.getElementById('fabWarehouse').value.trim() || null,
+    target_schema: document.getElementById('fabSchema').value.trim() || 'dbo',
+    tenant_id: document.getElementById('fabTenant').value.trim() || null,
+    aad_client_id: document.getElementById('fabClientId').value.trim() || null,
+    onelake_endpoint: document.getElementById('fabEndpoint').value.trim() || 'https://onelake.dfs.fabric.microsoft.com'
+  };
+}
+async function testFabric() {
+  const el = document.getElementById('fabStatus');
+  const p = fabConnectionConfigPayload();
+  if (!p.workspace) { el.innerHTML = '<span style="color:#E74C3C">Workspace is required.</span>'; return; }
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Connecting to Fabric…</span>';
+  try {
+    // Client Secret is never sent from the browser — it is fetched from
+    // Azure Key Vault (kv-dbxmigrator-west3) on the server during this call.
+    const r = await fetch('/api/settings/' + CID + '/connection-config/destination/test', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(p)
+    });
+    const d = await r.json();
+    el.innerHTML = d.success
+      ? '<span style="color:#2ECC71">&#10003; ' + d.message + '</span>'
+      : '<span style="color:#E74C3C">&#10007; ' + d.message + '</span>';
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; Network error.</span>';
+  }
+}
+function renderCheck(id, check) {
+  const row = document.getElementById(id);
+  if (!row) return;
+  const ico = row.querySelector('.ico');
+  const msg = row.querySelector('.check-msg');
+  row.classList.remove('pass','fail','pending');
+  if (!check) {
+    row.classList.add('pending');
+    ico.textContent = 'radio_button_unchecked'; ico.style.color = '#CBD5E1';
+    return;
+  }
+  if (check.passed) {
+    row.classList.add('pass'); ico.textContent = 'check_circle'; ico.style.color = '#2ECC71';
+  } else {
+    row.classList.add('fail'); ico.textContent = 'cancel'; ico.style.color = '#E74C3C';
+  }
+  msg.textContent = check.message || '';
+}
+async function validateFabric() {
+  const el = document.getElementById('fabStatus');
+  const box = document.getElementById('fabChecks');
+  const p = fabConnectionConfigPayload();
+  if (!p.workspace) { el.innerHTML = '<span style="color:#E74C3C">Workspace is required.</span>'; return; }
+  box.style.display = '';
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Validating…</span>';
+  try {
+    // Client Secret is never sent from the browser — it is fetched from
+    // Azure Key Vault (kv-dbxmigrator-west3) on the server during this call.
+    const r = await fetch('/api/settings/' + CID + '/connection-config/destination/validate', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(p)
+    });
+    const d = await r.json();
+    renderCheck('chk-workspace', d.workspace);
+    renderCheck('chk-lakehouse', d.lakehouse);
+    renderCheck('chk-permissions', d.permissions);
+    _dstOk = !!d.success;
+    el.innerHTML = d.success
+      ? '<span style="color:#2ECC71">&#10003; ' + d.message + '</span>'
+      : '<span style="color:#E74C3C">&#10007; ' + d.message + '</span>';
+  } catch (e) {
+    _dstOk = false;
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; Validation failed — network error.</span>';
+  }
+  updateNextBtn();
+}
+async function saveFabricAll() {
+  const msg = document.getElementById('fabSaveMsg');
+  msg.innerHTML = '<div class="alert alert-info">Saving connections…</div>';
+  try {
+    const src = document.getElementById('srcSystemSelect').value;
+    // Save the source form that matches the SELECTED source system. (Before,
+    // anything that wasn't Synapse was saved as a Snowflake source, so an
+    // Azure SQL / SQL Server source was never stored and the path flipped
+    // back to Snowflake.)
+    let r1;
+    if (SQL_SOURCE_TYPES.includes(src)) {
+      if (!document.getElementById('srcHost').value.trim() || !document.getElementById('srcDatabase').value.trim()) {
+        msg.innerHTML = '<div class="alert alert-error">Enter the source Host and Database before saving.</div>';
+        return;
+      }
+      r1 = await fetch(`${API}/settings/${CID}/source`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(getSourcePayload())
+      });
+    } else {
+      const srcPayload = src === 'azure_synapse' ? synapsePayload() : snowPayload();
+      r1 = await fetch('/api/snowflake-source/' + CID + '/connection', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(srcPayload)
+      });
+    }
+    const r2 = await fetch('/api/fabric/' + CID + '/connection', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(fabPayload())
+    });
+    const label = (SOURCE_META[src] || { label: src }).label;
+    if (r1.ok && r2.ok) {
+      msg.innerHTML = `<div class="alert alert-success">&#10003; ${label} source &amp; Microsoft Fabric destination saved.</div>`;
+    } else {
+      const which = !r1.ok && !r2.ok ? 'source and destination' : (!r1.ok ? label + ' source' : 'Fabric destination');
+      msg.innerHTML = `<div class="alert alert-error">Failed to save the ${which} connection.</div>`;
+    }
+  } catch (e) {
+    msg.innerHTML = '<div class="alert alert-error">Network error while saving.</div>';
+  }
+}
+
+/* DANGER ZONE: delete every Delta table + raw landing file under Bronze,
+   Silver and Control (LH_Control). Destructive & irreversible — require
+   the user to type the exact confirmation phrase before the request is
+   sent. */
+async function cleanAllLayers() {
+  const status = document.getElementById('cleanAllStatus');
+  const typed = window.prompt(
+    'This will PERMANENTLY DELETE all data in LH_Control, Bronze and Silver ' +
+    '(job history, watermarks, schedules, migrated tables, and raw landing files).\n\n' +
+    'This cannot be undone. Type DELETE to confirm:'
+  );
+  if (typed !== 'DELETE') {
+    status.innerHTML = typed === null ? '' :
+      '<span style="color:#718096;">Cancelled — you must type DELETE exactly to confirm.</span>';
+    return;
+  }
+  status.innerHTML = '<span style="color:#C53030;"><span class="spinner"></span> Cleaning all layers&hellip; this may take a moment.</span>';
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/clean-all-layers', { method: 'POST' });
+    const d = await r.json();
+    const rows = (d.layers || []).map(l => {
+      const failCount = (l.tables_failed || []).length + (l.files_failed || []).length;
+      const icon = failCount ? '&#9888;' : '&#10003;';
+      const color = failCount ? '#C05621' : '#276749';
+      return `<div style="color:${color};">${icon} <strong>${l.layer}</strong>: ${l.message || ''}</div>`;
+    }).join('');
+    status.innerHTML = (d.success
+      ? '<div style="color:#276749; font-weight:600; margin-bottom:6px;">&#10003; All layers cleaned (tables + landing files).</div>'
+      : '<div style="color:#C05621; font-weight:600; margin-bottom:6px;">&#9888; Completed with some issues:</div>'
+    ) + rows;
+  } catch (e) {
+    status.innerHTML = '<span style="color:#C53030;">&#10007; ' + e.message + '</span>';
+  }
+}
+
+/* ── Settings tabs: Connection / ChatBot Config ── */
+function switchSettingsTab(tab) {
+  const panels = { connection: 'settingsTab-connection', chatbot: 'settingsTab-chatbot' };
+  Object.keys(panels).forEach(key => {
+    document.getElementById(panels[key]).style.display = (key === tab) ? '' : 'none';
+    document.getElementById('settingsTabBtn-' + key).classList.toggle('active', key === tab);
+  });
+  if (tab === 'chatbot') loadFabricBridgeConfig();
+}
+
+/* ── ChatBot Config: real Fabric Data Agent (FabricBridge) ── */
+async function loadFabricBridgeConfig() {
+  const status = document.getElementById('fbaStatus');
+  try {
+    const r = await fetch('/api/settings/' + CID + '/chatbot-config/fabric-data-agent');
+    const d = await r.json();
+    const stored = d.stored || {};
+    document.getElementById('fbaEnabled').value = stored.enabled === true ? 'true' : (stored.enabled === false ? 'false' : '');
+    document.getElementById('fbaWorkspaceId').value = stored.workspace_id || '';
+    document.getElementById('fbaAgentId').value = stored.data_agent_id || '';
+    document.getElementById('fbaTimeout').value = stored.timeout_seconds || '';
+    const eff = d.effective || {};
+    status.innerHTML = '<span style="color:#718096;">Effective now: ' +
+      (eff.enabled ? 'enabled' : 'disabled') +
+      (eff.workspace_id ? ', workspace ' + eff.workspace_id : '') +
+      (eff.agent_id ? ', agent ' + eff.agent_id : '') + '.</span>';
+  } catch (e) {
+    status.innerHTML = '<span style="color:#C53030;">Failed to load config: ' + e.message + '</span>';
+  }
+}
+
+async function saveFabricBridgeConfig() {
+  const status = document.getElementById('fbaStatus');
+  const enabledSel = document.getElementById('fbaEnabled').value;
+  const timeoutVal = document.getElementById('fbaTimeout').value;
+  const payload = {
+    enabled: enabledSel === '' ? null : (enabledSel === 'true'),
+    workspace_id: document.getElementById('fbaWorkspaceId').value.trim() || null,
+    data_agent_id: document.getElementById('fbaAgentId').value.trim() || null,
+    timeout_seconds: timeoutVal ? parseFloat(timeoutVal) : null,
+  };
+  status.innerHTML = '<span class="spinner"></span> Saving&hellip;';
+  try {
+    const r = await fetch('/api/settings/' + CID + '/chatbot-config/fabric-data-agent', {
+      method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
+    });
+    if (r.ok) {
+      status.innerHTML = '<span style="color:#276749;">&#10003; Saved.</span>';
+      loadFabricBridgeConfig();
+    } else {
+      status.innerHTML = '<span style="color:#C53030;">Failed to save.</span>';
+    }
+  } catch (e) {
+    status.innerHTML = '<span style="color:#C53030;">Network error: ' + e.message + '</span>';
+  }
+}
+async function loadFabricSettings() {
+  try {
+    const sr = await fetch('/api/settings/' + CID + '/sources');
+    const sources = await sr.json();
+    const snow = (sources || []).find(s => (s.connection||s).source_type === 'snowflake');
+    if (snow) {
+      const c = snow.connection || snow;
+      if (c.account)   document.getElementById('snowAccount').value = c.account;
+      if (c.username)  document.getElementById('snowUser').value = c.username;
+      if (c.password)  document.getElementById('snowPassword').value = c.password;
+      if (c.warehouse) document.getElementById('snowWarehouse').value = c.warehouse;
+      if (c.role)      document.getElementById('snowRole').value = c.role;
+      if (c.database)  document.getElementById('snowDatabase').value = c.database;
+    }
+    const syn = (sources || []).find(s => (s.connection||s).source_type === 'azure_synapse');
+    if (syn) {
+      const c = syn.connection || syn;
+      if (c.host)     document.getElementById('synHost').value = c.host;
+      if (c.port)     document.getElementById('synPort').value = c.port;
+      if (c.database) document.getElementById('synDatabase').value = c.database;
+      if (c.username) document.getElementById('synUser').value = c.username;
+      if (c.password) document.getElementById('synPassword').value = c.password;
+      if (c.use_ssl !== undefined) document.getElementById('synSSL').checked = c.use_ssl;
+    }
+    // Azure SQL / SQL Server → Fabric uses the SQL source form.
+    fillSqlSourceForm(sources, document.getElementById('srcSystemSelect').value);
+  } catch (e) {}
+  try {
+    const fr = await fetch('/api/fabric/' + CID);
+    if (fr.ok) {
+      const env = await fr.json();
+      const c = env.connection || {};
+      if (c.workspace) document.getElementById('fabWorkspace').value = c.workspace;
+      if (c.item_type) document.getElementById('fabItemType').value = c.item_type;
+      if (c.lakehouse) document.getElementById('fabLakehouse').value = c.lakehouse;
+      if (c.warehouse) document.getElementById('fabWarehouse').value = c.warehouse;
+      if (c.target_schema) document.getElementById('fabSchema').value = c.target_schema;
+      if (c.tenant_id) document.getElementById('fabTenant').value = c.tenant_id;
+      if (c.aad_client_id) document.getElementById('fabClientId').value = c.aad_client_id;
+      // Client Secret is never returned by the server (resolved from Key
+      // Vault at call time) — the field is intentionally left blank here.
+      if (c.onelake_endpoint) document.getElementById('fabEndpoint').value = c.onelake_endpoint;
+      toggleFabTarget();
+    }
+  } catch (e) {}
+}
+
+/* ═══════ Layer Mapping (Snowflake → Fabric) ═══════ */
+let _savedLayerMap = {};
+
+function suggestLayer(schema) {
+  const s = (schema || '').toUpperCase();
+  if (s === 'RAW' || s === 'LANDING' || s === 'BRONZE' || s === 'STAGING') return 'bronze';
+  if (s === 'SILVER') return 'silver';
+  if (s === 'GOLD') return 'gold';
+  return 'skip';
+}
+function destForLayer(layer) {
+  if (layer === 'bronze') return document.getElementById('lyrBronze').value.trim() || '(bronze lakehouse)';
+  if (layer === 'silver') return document.getElementById('lyrSilver').value.trim() || '(silver lakehouse)';
+  if (layer === 'gold')   return document.getElementById('lyrGold').value.trim() || '(gold warehouse)';
+  return '—';
+}
+function refreshDestCells() {
+  document.querySelectorAll('#mapGridBody tr').forEach(tr => {
+    const sel = tr.querySelector('select');
+    const cell = tr.querySelector('.dest');
+    if (sel && cell) cell.textContent = destForLayer(sel.value);
+  });
+}
+/* Fabric connection fields double as the source of truth for Layer
+   Mapping, Control Lakehouse and Discover actions below. Rather than
+   forcing users to remember to click "Save Connections" first (which
+   previously produced confusing "Save the Fabric connection..." errors),
+   silently persist the connection (if a workspace has been entered)
+   before any of those dependent actions run. */
+async function ensureFabricConnectionSaved() {
+  const workspace = document.getElementById('fabWorkspace').value.trim();
+  if (!workspace) return false;
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/connection', {
+      method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(fabPayload())
+    });
+    return r.ok;
+  } catch (e) {
+    return false;
+  }
+}
+async function discoverItems() {
+  const el = document.getElementById('itemsStatus');
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Discovering…</span>';
+  await ensureFabricConnectionSaved();
+  try {
+    const r = await fetch('/api/fabric/default/items');
+    const d = await r.json();
+    if (!d.success) throw new Error(d.message || 'Discovery failed');
+    document.getElementById('lakehouseOpts').innerHTML = (d.lakehouses||[]).map(i => `<option value="${i.name}">`).join('');
+    document.getElementById('warehouseOpts').innerHTML = (d.warehouses||[]).map(i => `<option value="${i.name}">`).join('');
+    el.innerHTML = '<span style="color:#2ECC71">&#10003; ' + (d.lakehouses||[]).length + ' lakehouse(s), ' + (d.warehouses||[]).length + ' warehouse(s)</span>';
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E67E22;">' + e.message + ' — you can still type names manually.</span>';
+  }
+}
+async function loadMapDatabases() {
+  const sel = document.getElementById('mapDb');
+  const st = document.getElementById('lyrStatus');
+  sel.innerHTML = '<option value="">— loading… —</option>';
+  st.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Connecting to source…</span>';
+  // Client-side timeout so a slow/unreachable source fails fast in the UI
+  // instead of leaving the page looking hung for the full server-side
+  // connection timeout (pyodbc default is 20s).
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 25000);
+  try {
+    const r = await fetch('/api/snowflake-source/default/databases', { signal: ctrl.signal });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || 'Failed');
+    sel.innerHTML = '<option value="">— select a database —</option>' +
+      (d.databases||[]).map(x => `<option value="${x}">${x}</option>`).join('');
+    st.innerHTML = '<span style="color:#2ECC71">&#10003; ' + (d.databases||[]).length + ' database(s) found.</span>';
+  } catch (e) {
+    sel.innerHTML = '<option value="">— load databases —</option>';
+    const src = document.getElementById('srcSystemSelect').value;
+    const srcLabel = (SOURCE_META[src] || { label: src }).label;
+    if (e.name === 'AbortError') {
+      st.innerHTML = `<span style="color:#E74C3C">&#10007; Timed out connecting to ${srcLabel}. Check the host/credentials on the Connection page.</span>`;
+    } else {
+      st.innerHTML = `<span style="color:#E67E22;">Configure the ${srcLabel} source first.</span>`;
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+async function loadSchemasForMap() {
+  const db = document.getElementById('mapDb').value;
+  const st = document.getElementById('lyrStatus');
+  if (!db) { st.innerHTML = '<span style="color:#E74C3C">Select a database.</span>'; return; }
+  st.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Loading schemas…</span>';
+  try {
+    const r = await fetch('/api/snowflake-source/default/schemas?database=' + encodeURIComponent(db));
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || 'Failed');
+    const preLayer = {};
+    Object.entries(_savedLayerMap).forEach(([layer, arr]) => (arr||[]).forEach(s => preLayer[s.toUpperCase()] = layer));
+    document.getElementById('mapGridBody').innerHTML = (d.schemas||[]).map(s => {
+      const chosen = preLayer[s.toUpperCase()] || suggestLayer(s);
+      const opt = l => `<option value="${l}" ${l===chosen?'selected':''}>${l==='skip'?'— skip —':l}</option>`;
+      return `<tr><td><strong>${s}</strong></td>
+        <td><select onchange="refreshDestCells()">${opt('bronze')}${opt('silver')}${opt('gold')}${opt('skip')}</select></td>
+        <td class="dest">${destForLayer(chosen)}</td></tr>`;
+    }).join('') || '<tr><td colspan="3" style="color:#94A3B8;">No schemas.</td></tr>';
+    document.getElementById('mapGrid').style.display = (d.schemas||[]).length ? '' : 'none';
+    st.innerHTML = '<span style="color:#2ECC71">&#10003; ' + (d.schemas||[]).length + ' schema(s). Adjust the layer per schema.</span>';
+  } catch (e) {
+    st.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+async function loadLayers() {
+  try {
+    const r = await fetch('/api/fabric/default/layers');
+    if (!r.ok) return;
+    const d = await r.json();
+    const lt = d.layer_targets || {};
+    if (lt.bronze && lt.bronze.item_name)  document.getElementById('lyrBronze').value = lt.bronze.item_name;
+    if (lt.silver && lt.silver.item_name)  document.getElementById('lyrSilver').value = lt.silver.item_name;
+    if (lt.gold && lt.gold.item_name)      document.getElementById('lyrGold').value = lt.gold.item_name;
+    if (lt.control && lt.control.item_name) document.getElementById('lyrControl').value = lt.control.item_name;
+    _savedLayerMap = d.layer_map || {};
+  } catch (e) {}
+}
+async function saveLayers() {
+  const el = document.getElementById('lyrStatus');
+  const bronze = document.getElementById('lyrBronze').value.trim();
+  const silver = document.getElementById('lyrSilver').value.trim();
+  const gold = document.getElementById('lyrGold').value.trim();
+  const control = document.getElementById('lyrControl').value.trim();
+  const layer_targets = {};
+  if (bronze)  layer_targets.bronze  = { item_type:'lakehouse', item_name: bronze, target_schema:'dbo' };
+  if (silver)  layer_targets.silver  = { item_type:'lakehouse', item_name: silver, target_schema:'dbo' };
+  if (gold)    layer_targets.gold    = { item_type:'warehouse', item_name: gold, target_schema:'dbo' };
+  if (control) layer_targets.control = { item_type:'lakehouse', item_name: control, target_schema:'dbo' };
+  let layer_map;
+  const rows = document.querySelectorAll('#mapGridBody tr');
+  if (rows.length) {
+    layer_map = {};
+    rows.forEach(tr => {
+      const schema = tr.querySelector('td strong')?.textContent;
+      const layer = tr.querySelector('select')?.value;
+      if (schema && layer && layer !== 'skip') (layer_map[layer] = layer_map[layer] || []).push(schema);
+    });
+  } else {
+    layer_map = _savedLayerMap || {};
+  }
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Saving…</span>';
+  await ensureFabricConnectionSaved();
+  try {
+    const r = await fetch('/api/fabric/default/layers', {
+      method:'PUT', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ layer_targets, layer_map })
+    });
+    const d = await r.json();
+    if (r.ok) {
+      _savedLayerMap = layer_map;
+      const summary = Object.entries(layer_map).map(([l,a]) => l+': '+a.join(', ')).join(' | ') || 'no schema mappings';
+      el.innerHTML = '<span style="color:#2ECC71">&#10003; Mapping saved (' + summary + ').</span>';
+      // Clear any stale Control Lakehouse error from an earlier click
+      // (e.g. "Initialize Control Tables" clicked before Control was filled
+      // in) now that the layer mapping — including Control — has saved.
+      const controlEl = document.getElementById('controlInitStatus');
+      if (controlEl) controlEl.innerHTML = '';
+    } else {
+      el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + (d.detail || 'Save failed') + '</span>';
+    }
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; Network error.</span>';
+  }
+}
+
+/* ═══════ Control Lakehouse: eager metadata-table provisioning ═══════ */
+function renderControlTableStatus(tables) {
+  const box = document.getElementById('controlTableStatus');
+  const body = document.getElementById('controlTableStatusBody');
+  const entries = Object.entries(tables || {});
+  if (!entries.length) { box.style.display = 'none'; return; }
+  body.innerHTML = entries.map(([name, exists]) => `
+    <tr><td style="padding:3px 10px; font-family:monospace; font-size:0.8rem;">${name}</td>
+    <td style="padding:3px 10px;">${exists
+      ? '<span style="color:#2ECC71;">&#10003; exists</span>'
+      : '<span style="color:#94A3B8;">— not created</span>'}</td></tr>`).join('');
+  box.style.display = '';
+}
+/* Silently persist the current Bronze/Silver/Gold/Control lakehouse
+   names (without touching the schema→layer map) so Check Status /
+   Initialize Control Tables work immediately after typing a Control
+   Lakehouse name, without requiring a separate "Save Layer Mapping"
+   click first. */
+async function ensureLayerTargetsSaved() {
+  const bronze = document.getElementById('lyrBronze').value.trim();
+  const silver = document.getElementById('lyrSilver').value.trim();
+  const gold = document.getElementById('lyrGold').value.trim();
+  const control = document.getElementById('lyrControl').value.trim();
+  const layer_targets = {};
+  if (bronze)  layer_targets.bronze  = { item_type:'lakehouse', item_name: bronze, target_schema:'dbo' };
+  if (silver)  layer_targets.silver  = { item_type:'lakehouse', item_name: silver, target_schema:'dbo' };
+  if (gold)    layer_targets.gold    = { item_type:'warehouse', item_name: gold, target_schema:'dbo' };
+  if (control) layer_targets.control = { item_type:'lakehouse', item_name: control, target_schema:'dbo' };
+  try {
+    const r = await fetch('/api/fabric/default/layers', {
+      method:'PUT', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ layer_targets, layer_map: _savedLayerMap || {} })
+    });
+    return r.ok;
+  } catch (e) {
+    return false;
+  }
+}
+async function loadControlStatus() {
+  const el = document.getElementById('controlInitStatus');
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Checking…</span>';
+  await ensureFabricConnectionSaved();
+  await ensureLayerTargetsSaved();
+  try {
+    const r = await fetch('/api/fabric/default/control/status');
+    const d = await r.json();
+    if (!d.configured) { el.innerHTML = '<span style="color:#E67E22;">Save a Control Lakehouse name above first.</span>'; return; }
+    renderControlTableStatus(d.tables);
+    const created = Object.values(d.tables || {}).filter(Boolean).length;
+    const total = Object.keys(d.tables || {}).length;
+    el.innerHTML = `<span style="color:#2ECC71;">&#10003; ${created}/${total} table(s) exist.</span>`;
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+async function initControlTables() {
+  const el = document.getElementById('controlInitStatus');
+  if (!document.getElementById('lyrControl').value.trim()) {
+    el.innerHTML = '<span style="color:#E74C3C">Enter and save a Control Lakehouse name first.</span>'; return;
+  }
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Creating tables in LH_Control…</span>';
+  await ensureFabricConnectionSaved();
+  await ensureLayerTargetsSaved();
+  try {
+    const r = await fetch('/api/fabric/default/control/init', { method: 'POST' });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || 'Failed');
+    renderControlTableStatus(Object.fromEntries(Object.entries(d.tables || {}).map(([k, v]) => [k, v.success])));
+    const failed = Object.entries(d.tables || {}).filter(([,v]) => !v.success);
+    if (d.success) {
+      const cnt = Object.keys(d.tables || {}).length;
+      el.innerHTML = `<span style="color:#2ECC71;">&#10003; All ${cnt} metadata tables are ready in LH_Control.</span>`;
+    } else {
+      el.innerHTML = '<span style="color:#E67E22;">Some tables failed: ' + failed.map(([k,v]) => `${k} (${v.message})`).join('; ') + '</span>';
+    }
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+
+/* ═══════ Snowflake destination — chips, warehouse, metadata, save/deploy ═══════ */
+let databases = ['MIGRATION_DB'];
+let schemas = [{db:'MIGRATION_DB', name:'RAW'}, {db:'MIGRATION_DB', name:'STAGING'}];
+let _existingTableJobs = [];
+
+function renderDatabases() {
+  const el = document.getElementById('dbList');
+  if (!el) return;
+  if (!databases.length) { el.innerHTML = '<span style="color:#A0AEC0; font-size:0.82rem;">No databases defined.</span>'; return; }
+  el.innerHTML = databases.map((d, i) =>
+    `<span class="db-chip">${d}${i === 0 ? ' <span style="font-size:0.65rem; color:#718096;">(primary)</span>' : ''}<span class="remove material-icons-outlined" onclick="removeDatabase(${i})">close</span></span>`
+  ).join('');
+}
+function addDatabase() {
+  const inp = document.getElementById('newDbName');
+  const name = inp.value.trim().toUpperCase();
+  if (!name) return;
+  if (databases.includes(name)) { inp.style.borderColor = '#E53E3E'; return; }
+  inp.style.borderColor = '';
+  databases.push(name);
+  inp.value = '';
+  renderDatabases();
+  refreshSchemaDbDropdown();
+}
+function removeDatabase(idx) {
+  if (databases.length <= 1) { alert('At least one database is required.'); return; }
+  const removedDb = databases[idx];
+  databases.splice(idx, 1);
+  schemas = schemas.filter(s => s.db !== removedDb);
+  renderDatabases();
+  renderSchemas();
+}
+function refreshSchemaDbDropdown() {
+  const sel = document.getElementById('schemaDbSelect');
+  if (!sel) return;
+  const prev = sel.value;
+  sel.innerHTML = databases.map(d => `<option value="${d}">${d}</option>`).join('');
+  if (databases.includes(prev)) sel.value = prev;
+}
+function renderSchemas() {
+  const el = document.getElementById('schemaList');
+  if (!el) return;
+  refreshSchemaDbDropdown();
+  if (!schemas.length) { el.innerHTML = '<span style="color:#A0AEC0; font-size:0.82rem;">No schemas defined.</span>'; return; }
+  const grouped = {};
+  schemas.forEach((s, i) => { (grouped[s.db] = grouped[s.db] || []).push({...s, idx: i}); });
+  let html = '';
+  for (const db of Object.keys(grouped).sort()) {
+    html += `<div style="margin-bottom:8px;"><span style="font-size:0.78rem; font-weight:600; color:#276749; margin-right:6px;">${db}:</span>`;
+    grouped[db].forEach(s => {
+      html += `<span class="schema-chip">${s.name}<span class="remove material-icons-outlined" onclick="removeSchema(${s.idx})">close</span></span>`;
+    });
+    html += '</div>';
+  }
+  el.innerHTML = html;
+}
+function addSchema() {
+  const inp = document.getElementById('newSchemaName');
+  const dbSel = document.getElementById('schemaDbSelect');
+  const name = inp.value.trim().toUpperCase();
+  const db = dbSel.value;
+  if (!name || !db) return;
+  if (schemas.some(s => s.db === db && s.name === name)) { inp.style.borderColor = '#E53E3E'; return; }
+  inp.style.borderColor = '';
+  schemas.push({db: db, name: name});
+  inp.value = '';
+  renderSchemas();
+}
+function removeSchema(idx) { schemas.splice(idx, 1); renderSchemas(); }
+
+function toggleMetadataSection() {
+  const en = document.getElementById('mdEnabled').checked;
+  document.getElementById('mdSection').style.display = en ? '' : 'none';
+  if (en) {
+    const primaryDb = databases.length ? databases[0] : 'MIGRATION_DB';
+    ['RAW', 'BRONZE', 'SILVER'].forEach(s => {
+      if (!schemas.some(sc => sc.db === primaryDb && sc.name === s)) schemas.push({db: primaryDb, name: s});
+    });
+    renderSchemas();
+  }
+}
+
+async function testSnowflakeConn() {
+  const el = document.getElementById('connStatus');
+  const v = getFormValues();
+  if (!v.account) { el.innerHTML = '<span style="color:#E74C3C">Account Identifier is required.</span>'; return; }
+  if (!v.user)    { el.innerHTML = '<span style="color:#E74C3C">User is required.</span>'; return; }
+  if (!v.password){ el.innerHTML = '<span style="color:#E74C3C">Password is required.</span>'; return; }
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Connecting to Snowflake…</span>';
+  try {
+    const r = await fetch(API + '/settings/test-connection', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ account: v.account, user: v.user, password: v.password,
+        role: v.role || null, warehouse: v.warehouse || null, database: (databases.length ? databases[0] : null) })
+    });
+    const data = await r.json();
+    _dstOk = !!data.success;
+    el.innerHTML = data.success
+      ? '<span style="color:#2ECC71">&#10003; ' + data.message + '</span>'
+      : '<span style="color:#E74C3C">&#10007; ' + data.message + '</span>';
+  } catch (err) {
+    _dstOk = false;
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; Network error — is the server running?</span>';
+  }
+  updateNextBtn();
+}
+
+function getFormValues() {
+  return {
+    account:   document.getElementById('sfAccount').value.trim(),
+    user:      document.getElementById('sfUser').value.trim(),
+    password:  document.getElementById('sfPassword').value,
+    cloud:     document.getElementById('sfCloud').value,
+    region:    document.getElementById('sfRegion').value.trim(),
+    edition:   document.getElementById('sfEdition').value,
+    role:      document.getElementById('sfRole').value.trim() || 'SYSADMIN',
+    warehouse: document.getElementById('whName').value.trim(),
+    whSize:    document.getElementById('whSize').value,
+    whSuspend: parseInt(document.getElementById('whAutoSuspend').value) || 300,
+    whResume:  document.getElementById('whAutoResume').checked,
+  };
+}
+
+function buildPayload(v) {
+  const dbs = databases.length ? databases : ['MIGRATION_DB'];
+  const primaryDb = dbs[0];
+  const mdEnabled = document.getElementById('mdEnabled').checked;
+  const rawS  = document.getElementById('layerRaw').value.trim().toUpperCase() || 'RAW';
+  const bronzeS = document.getElementById('layerBronze').value.trim().toUpperCase() || 'BRONZE';
+  const silverS = document.getElementById('layerSilver').value.trim().toUpperCase() || 'SILVER';
+  const schemaConfigs = schemas.map(s => ({ database_name: s.db, schema_name: s.name, managed_access: false, tags: {} }));
+  if (mdEnabled) {
+    [rawS, bronzeS, silverS].forEach(ls => {
+      if (!schemas.some(s => s.db === primaryDb && s.name === ls)) {
+        schemaConfigs.push({ database_name: primaryDb, schema_name: ls, managed_access: false, tags: {} });
+      }
+    });
+  }
+  return {
+    client_id: CID, account: v.account, cloud: v.cloud, region: v.region, edition: v.edition,
+    user: v.user, password: v.password, role: v.role,
+    warehouses: [{ name: v.warehouse || 'MIGRATION_WH', size: v.whSize || 'Medium',
+      auto_suspend_seconds: v.whSuspend, auto_resume: v.whResume,
+      min_cluster_count: 1, max_cluster_count: 1, scaling_policy: 'STANDARD' }],
+    roles: [], databases: dbs, schemas: schemaConfigs, stages: [],
+    metadata_config: {
+      enabled: mdEnabled,
+      layers: [
+        { schema_name: rawS, enabled: true, description: 'Landing zone – exact copy from source' },
+        { schema_name: bronzeS, enabled: true, description: 'Cleansed, typed, deduped' },
+        { schema_name: silverS, enabled: true, description: 'Business-ready, conformed, enriched' },
+      ],
+      table_jobs: _existingTableJobs,
+    },
+    is_trial: false
+  };
+}
+
+async function loadSettings() {
+  try {
+    const r = await fetch(API + '/settings/' + CID);
+    if (!r.ok) return;
+    const d = await r.json();
+    if (d.account)  document.getElementById('sfAccount').value = d.account;
+    if (d.user)     document.getElementById('sfUser').value = d.user;
+    if (d.password) document.getElementById('sfPassword').value = d.password;
+    if (d.cloud)    document.getElementById('sfCloud').value = d.cloud;
+    if (d.region)   document.getElementById('sfRegion').value = d.region;
+    if (d.edition)  document.getElementById('sfEdition').value = d.edition;
+    if (d.role)     document.getElementById('sfRole').value = d.role;
+    if (d.warehouses && d.warehouses.length) {
+      const wh = d.warehouses[0];
+      document.getElementById('whName').value = wh.name || '';
+      document.getElementById('whSize').value = wh.size || 'Medium';
+      document.getElementById('whAutoSuspend').value = wh.auto_suspend_seconds || 300;
+      document.getElementById('whAutoResume').checked = wh.auto_resume !== false;
+    }
+    if (d.databases && d.databases.length) databases = d.databases;
+    renderDatabases();
+    if (d.schemas && d.schemas.length) {
+      schemas = d.schemas.map(s => ({db: s.database_name, name: s.schema_name}));
+      const seen = new Set();
+      schemas = schemas.filter(s => { const k = s.db + '.' + s.name; if (seen.has(k)) return false; seen.add(k); return true; });
+    }
+    renderSchemas();
+    const mc = d.metadata_config;
+    if (mc) {
+      document.getElementById('mdEnabled').checked = mc.enabled;
+      if (mc.layers && mc.layers.length >= 3) {
+        document.getElementById('layerRaw').value = mc.layers[0].schema_name || 'RAW';
+        document.getElementById('layerBronze').value = mc.layers[1].schema_name || 'BRONZE';
+        document.getElementById('layerSilver').value = mc.layers[2].schema_name || 'SILVER';
+      }
+      if (mc.table_jobs && mc.table_jobs.length) _existingTableJobs = mc.table_jobs;
+      toggleMetadataSection();
+    }
+  } catch (e) { /* first run */ }
+
+  try {
+    const sr = await fetch(`${API}/settings/${CID}/sources`);
+    const sources = await sr.json();
+    fillSqlSourceForm(sources, document.getElementById('srcSystemSelect').value);
+  } catch (e) { /* no source yet */ }
+}
+
+async function saveSettings() {
+  const status = document.getElementById('statusMsg');
+  const v = getFormValues();
+  if (!v.account || !v.user || !v.password) {
+    status.innerHTML = '<div class="alert alert-error">Snowflake Account, User and Password are required.</div>'; return;
+  }
+  status.innerHTML = '<div class="alert alert-info">Saving settings…</div>';
+  try {
+    if (document.getElementById('srcHost').value.trim() && document.getElementById('srcDatabase').value.trim()) {
+      await saveSourceSilent();
+    }
+    const r = await fetch(API + '/settings/' + CID, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(buildPayload(v))
+    });
+    if (r.ok) {
+      const mdOn = document.getElementById('mdEnabled').checked;
+      let msg = '&#10003; Settings saved successfully.';
+      if (mdOn) msg += ' Metadata-driven mode ON. Configure table jobs in <a href="/job-configuration" style="color:#D30E8C;">Job Configuration</a>.';
+      if (SRC_ID) msg += ' Source connection saved.';
+      status.innerHTML = '<div class="alert alert-success">' + msg + '</div>';
+    } else {
+      const err = await r.json().catch(() => ({}));
+      status.innerHTML = '<div class="alert alert-error">Failed to save: ' + parseError(err) + '</div>';
+    }
+  } catch (err) {
+    status.innerHTML = '<div class="alert alert-error">Network error — could not save.</div>';
+  }
+}
+
+async function deploy() {
+  const status = document.getElementById('statusMsg');
+  const v = getFormValues();
+  if (!v.account || !v.user || !v.password) {
+    status.innerHTML = '<div class="alert alert-error">Fill in Snowflake connection details first.</div>'; return;
+  }
+  if (!_dstOk) {
+    status.innerHTML = '<div class="alert alert-error">Test and verify your Snowflake connection before deploying.</div>'; return;
+  }
+  status.innerHTML = '<div class="alert alert-info"><span class="spinner"></span> Deploying resources to Snowflake…</div>';
+  try {
+    if (document.getElementById('srcHost').value.trim()) await saveSourceSilent();
+    const saveR = await fetch(API + '/settings/' + CID, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(buildPayload(v))
+    });
+    if (!saveR.ok) { const err = await saveR.json().catch(() => ({})); throw new Error(parseError(err)); }
+
+    const r = await fetch(API + '/settings/' + CID + '/deploy', { method: 'POST' });
+    const data = await r.json();
+    if (r.ok && data.status === 'deployed') {
+      const objs = data.deployed_objects || {};
+      let summary = '&#10003; Resources deployed successfully.';
+      const parts = [];
+      if (objs.warehouses && objs.warehouses.length) parts.push(objs.warehouses.length + ' warehouse(s)');
+      if (objs.databases && objs.databases.length)   parts.push(objs.databases.length + ' database(s)');
+      if (objs.schemas && objs.schemas.length)       parts.push(objs.schemas.length + ' schema(s)');
+      if (objs.metadata_table) parts.push('metadata control table');
+      if (objs.metadata_jobs_seeded) parts.push(objs.metadata_jobs_seeded + ' table job(s) seeded');
+      if (parts.length) summary += ' Created: ' + parts.join(', ') + '.';
+      status.innerHTML = '<div class="alert alert-success">' + summary + '</div>';
+    } else {
+      status.innerHTML = '<div class="alert alert-error">Deployment failed: ' + (data.message || 'Unknown error') + '</div>';
+    }
+  } catch (err) {
+    status.innerHTML = '<div class="alert alert-error">Deployment error — ' + err.message + '</div>';
+  }
+}
+
+/* ═══════ Key Vault Configuration (per-client override) ═══════ */
+// Standard secret names per type (mirror of keyvault_service.SOURCE/DESTINATION_SECRET_NAMES).
+// Secret name overrides are stored per type, so each source/destination keeps its own.
+const KV_SRC_DEFAULTS = {
+  azure_sql: 'source-Azuresql-password', sql_server: 'source-Sqlserver-password',
+  snowflake: 'source-Snowflake-password', azure_synapse: 'source-Azuresynapse-password'
+};
+const KV_DST_DEFAULTS = { fabric: 'destination-Microsoftfabric-password', snowflake: 'destination-Snowflake-password' };
+let _kvConfig = {};
+
+function _kvOverride(perType, legacy, defaults, type) {
+  if (perType && perType[type]) return perType[type];
+  // Legacy single name: only if it isn't another type's standard secret name.
+  if (legacy) {
+    const owner = Object.keys(defaults).find(t => defaults[t].toLowerCase() === legacy.toLowerCase());
+    if (!owner || owner === type) return legacy;
+  }
+  return '';
+}
+function renderKeyVaultSecretNames() {
+  const src = document.getElementById('srcSystemSelect').value;
+  const dst = document.getElementById('dstSystemSelect').value;
+  const srcEl = document.getElementById('kvSourceSecretName');
+  const dstEl = document.getElementById('kvDestSecretName');
+  srcEl.value = _kvOverride(_kvConfig.source_secret_names, _kvConfig.source_secret_name, KV_SRC_DEFAULTS, src);
+  dstEl.value = _kvOverride(_kvConfig.destination_secret_names, _kvConfig.destination_secret_name, KV_DST_DEFAULTS, dst);
+  srcEl.placeholder = 'default: ' + (KV_SRC_DEFAULTS[src] || 'source-<Type>-password');
+  dstEl.placeholder = 'default: ' + (KV_DST_DEFAULTS[dst] || 'destination-<Type>-password');
+}
+async function loadKeyVaultConfig() {
+  try {
+    const r = await fetch(`${API}/settings/${CID}/connection-config`);
+    if (!r.ok) return;
+    const d = await r.json();
+    _kvConfig = d.keyvault || {};
+    if (_kvConfig.vault_name) document.getElementById('kvVaultName').value = _kvConfig.vault_name;
+    renderKeyVaultSecretNames();
+  } catch (e) {}
+}
+async function saveKeyVaultConfig() {
+  const el = document.getElementById('kvStatus');
+  const body = {
+    vault_name: document.getElementById('kvVaultName').value.trim() || null,
+    source_type: document.getElementById('srcSystemSelect').value,
+    source_secret_name: document.getElementById('kvSourceSecretName').value.trim() || null,
+    destination_type: document.getElementById('dstSystemSelect').value,
+    destination_secret_name: document.getElementById('kvDestSecretName').value.trim() || null
+  };
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Saving…</span>';
+  try {
+    const r = await fetch(`${API}/settings/${CID}/connection-config/keyvault`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+    if (!r.ok) throw new Error('Save failed');
+    _kvConfig = await r.json();
+    renderKeyVaultSecretNames();
+    el.innerHTML = '<span style="color:#2ECC71">&#10003; Key Vault settings saved.</span>';
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+
+/* ═══════ Initial load ═══════ */
+document.addEventListener('DOMContentLoaded', () => {
+  const src = document.getElementById('srcSystemSelect').value;
+  const dst = document.getElementById('dstSystemSelect').value;
+  const supported = isSupportedCombo(src, dst);
+  applyFormVisibility(src, dst, supported);
+  updateLayerMapLabels((SOURCE_META[src] || { label: src }).label);
+  toggleFabTarget();
+  updateNextBtn();
+  loadAllConnections();
+  loadKeyVaultConfig();
+});
+</script>
+{% endblock %}

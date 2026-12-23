@@ -1,0 +1,225 @@
+# SQL → Snowflake Syntax Transformation Rules
+# Used by the SQL Converter engine for T-SQL to Snowflake rewriting
+
+# ═══════════════════════════════════════════════════════════
+# Function Mappings
+# Format: source_function → snowflake_function
+# ═══════════════════════════════════════════════════════════
+function_mappings:
+  # Date/Time
+  GETDATE: CURRENT_TIMESTAMP
+  SYSDATETIME: CURRENT_TIMESTAMP
+  GETUTCDATE: SYSDATE
+  SYSDATETIMEOFFSET: CURRENT_TIMESTAMP
+
+  # String
+  LEN: LENGTH
+  DATALENGTH: OCTET_LENGTH
+  CHARINDEX: POSITION
+  STRING_AGG: LISTAGG
+  STUFF: INSERT
+  NCHAR: CHAR
+  UNICODE: ASCII
+
+  # Null handling
+  ISNULL: COALESCE
+
+  # Identity
+  NEWID: UUID_STRING
+
+  # Formatting
+  FORMAT: TO_CHAR
+
+# ═══════════════════════════════════════════════════════════
+# Datepart abbreviation normalization
+# Maps SQL Server shorthand → Snowflake-standard names
+# ═══════════════════════════════════════════════════════════
+datepart_mappings:
+  yy: YEAR
+  yyyy: YEAR
+  year: YEAR
+  qq: QUARTER
+  q: QUARTER
+  quarter: QUARTER
+  mm: MONTH
+  m: MONTH
+  month: MONTH
+  dy: DAYOFYEAR
+  y: DAYOFYEAR
+  dayofyear: DAYOFYEAR
+  dd: DAY
+  d: DAY
+  day: DAY
+  wk: WEEK
+  ww: WEEK
+  week: WEEK
+  dw: DAYOFWEEK
+  weekday: DAYOFWEEK
+  hh: HOUR
+  hour: HOUR
+  mi: MINUTE
+  n: MINUTE
+  minute: MINUTE
+  ss: SECOND
+  s: SECOND
+  second: SECOND
+  ms: MILLISECOND
+  millisecond: MILLISECOND
+
+# ═══════════════════════════════════════════════════════════
+# Data Type Mappings
+# Source SQL Server types → Snowflake equivalents
+# ═══════════════════════════════════════════════════════════
+type_mappings:
+  # Numeric
+  bigint: "NUMBER(19,0)"
+  int: "NUMBER(10,0)"
+  smallint: "NUMBER(5,0)"
+  tinyint: "NUMBER(3,0)"
+  bit: BOOLEAN
+  decimal: NUMBER
+  numeric: NUMBER
+  money: "NUMBER(19,4)"
+  smallmoney: "NUMBER(10,4)"
+  float: FLOAT
+  real: FLOAT
+
+  # Date/Time
+  date: DATE
+  datetime: TIMESTAMP_NTZ
+  datetime2: TIMESTAMP_NTZ
+  smalldatetime: TIMESTAMP_NTZ
+  datetimeoffset: TIMESTAMP_TZ
+  time: TIME
+
+  # String
+  char: CHAR
+  varchar: VARCHAR
+  nchar: VARCHAR
+  nvarchar: VARCHAR
+  text: "VARCHAR(16777216)"
+  ntext: "VARCHAR(16777216)"
+
+  # Binary
+  binary: BINARY
+  varbinary: BINARY
+  image: BINARY
+
+  # Special
+  uniqueidentifier: "VARCHAR(36)"
+  xml: VARIANT
+  sql_variant: VARIANT
+  geography: GEOGRAPHY
+  geometry: VARCHAR
+  hierarchyid: VARCHAR
+  json: VARIANT
+
+  # MySQL additional
+  mediumint: "NUMBER(7,0)"
+  double: FLOAT
+  longtext: "VARCHAR(16777216)"
+  mediumtext: "VARCHAR(16777216)"
+  tinytext: "VARCHAR(255)"
+  blob: BINARY
+  longblob: BINARY
+  mediumblob: BINARY
+  tinyblob: BINARY
+  enum: VARCHAR
+  set: VARCHAR
+  year: "NUMBER(4,0)"
+  timestamp: TIMESTAMP_NTZ
+
+# ═══════════════════════════════════════════════════════════
+# Unsupported Patterns
+# SQL patterns that cannot be auto-converted
+# ═══════════════════════════════════════════════════════════
+unsupported_patterns:
+  - pattern: "CURSOR"
+    severity: warning
+    message: "Cursor detected — rewrite as set-based operation"
+    suggestion: "Replace with CTE or window functions"
+
+  - pattern: "OPENQUERY|OPENROWSET"
+    severity: error
+    message: "OPENQUERY/OPENROWSET not supported in Snowflake"
+    suggestion: "Use external tables or Snowflake data sharing"
+
+  - pattern: "xp_cmdshell"
+    severity: error
+    message: "xp_cmdshell not supported"
+    suggestion: "Use external functions or Snowpark for external calls"
+
+  - pattern: "sp_send_dbmail"
+    severity: warning
+    message: "Database Mail not supported"
+    suggestion: "Use external notification services (email tasks, alerts)"
+
+  - pattern: "CROSS APPLY"
+    severity: warning
+    message: "CROSS APPLY → use LATERAL FLATTEN or LATERAL subquery"
+    suggestion: "Replace with , LATERAL FLATTEN(...) or , LATERAL (...)"
+
+  - pattern: "OUTER APPLY"
+    severity: warning
+    message: "OUTER APPLY → use LEFT JOIN LATERAL"
+    suggestion: "Replace with LEFT JOIN LATERAL (...)"
+
+  - pattern: "FOR XML"
+    severity: warning
+    message: "FOR XML not supported"
+    suggestion: "Use OBJECT_CONSTRUCT, ARRAY_AGG, or TO_JSON"
+
+  - pattern: "GOTO"
+    severity: error
+    message: "GOTO not supported in Snowflake"
+    suggestion: "Restructure logic using IF/ELSE or loops"
+
+  - pattern: "WAITFOR"
+    severity: error
+    message: "WAITFOR not supported"
+    suggestion: "Use Tasks with scheduling instead"
+
+  - pattern: "CLR|Assembly"
+    severity: warning
+    message: "CLR assemblies not supported"
+    suggestion: "Rewrite as JavaScript UDF or Snowpark (Python/Java)"
+
+# ═══════════════════════════════════════════════════════════
+# Structural Conversion Notes
+# How major SQL Server patterns map to Snowflake equivalents
+# ═══════════════════════════════════════════════════════════
+structural_mappings:
+  stored_procedure:
+    source: "CREATE PROCEDURE"
+    target: "CREATE OR REPLACE PROCEDURE ... RETURNS VARCHAR LANGUAGE SQL AS $$...$$"
+    notes: "Snowflake Scripting supports DECLARE, IF, FOR, WHILE, EXCEPTION"
+
+  scalar_function:
+    source: "CREATE FUNCTION ... RETURNS scalar_type"
+    target: "CREATE OR REPLACE FUNCTION ... RETURNS type LANGUAGE SQL AS $$...$$"
+    notes: "Snowflake SQL UDFs are immutable by default"
+
+  table_valued_function:
+    source: "CREATE FUNCTION ... RETURNS TABLE"
+    target: "CREATE OR REPLACE FUNCTION ... RETURNS TABLE(...) LANGUAGE SQL AS $$...$$"
+    notes: "Must explicitly define return columns"
+
+  trigger:
+    source: "CREATE TRIGGER ... ON table FOR/AFTER event"
+    target: "Stream + Task combination"
+    notes: "No direct trigger support — use Streams to capture changes, Tasks to react"
+
+  identity_column:
+    source: "IDENTITY(seed, increment)"
+    target: "AUTOINCREMENT(seed, increment) or DEFAULT sequence.NEXTVAL"
+    notes: "Snowflake supports both AUTOINCREMENT and sequences"
+
+  temp_table:
+    source: "#tablename (session temp) or ##tablename (global temp)"
+    target: "CREATE TEMPORARY TABLE tablename ..."
+    notes: "Session-scoped only; no global temp tables in Snowflake"
+
+  indexed_view:
+    source: "CREATE VIEW WITH SCHEMABINDING + CREATE UNIQUE CLUSTERED INDEX"
+    target: "CREATE MATERIALIZED VIEW"
+    notes: "Snowflake materialized views auto-refresh from base tables"

@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% block title %}Sign in – Migration Studio{% endblock %}
+
+{% block extra_styles %}
+@keyframes fadeUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes shakeX { 0%,100% { transform: translateX(0); } 20%,60% { transform: translateX(-8px); } 40%,80% { transform: translateX(8px); } }
+@keyframes drift { 0%,100% { transform: translate(0,0) scale(1); } 50% { transform: translate(30px,-20px) scale(1.08); } }
+
+.login-wrap { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(420px, 1fr); background: #fff; }
+
+/* ── Brand panel ── */
+.login-brand {
+  position: relative; overflow: hidden; color: #fff; padding: 48px 56px;
+  display: flex; flex-direction: column; justify-content: space-between;
+  background: linear-gradient(160deg, #1C1026 0%, #2A1440 55%, #3A1D4F 100%);
+}
+.login-brand .orb { position: absolute; border-radius: 50%; filter: blur(60px); opacity: 0.55; animation: drift 14s ease-in-out infinite; will-change: transform; }
+.login-brand .orb.o1 { width: 380px; height: 380px; background: #ED1944; top: -120px; right: -80px; }
+.login-brand .orb.o2 { width: 420px; height: 420px; background: #D30E8C; bottom: -160px; left: -120px; animation-delay: -5s; }
+.login-brand .orb.o3 { width: 260px; height: 260px; background: #4F93D9; top: 45%; right: 18%; opacity: 0.35; animation-delay: -9s; }
+.login-brand .grid {
+  position: absolute; inset: 0; opacity: 0.08;
+  background-image: linear-gradient(rgba(255,255,255,0.6) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.6) 1px, transparent 1px);
+  background-size: 44px 44px;
+  -webkit-mask-image: radial-gradient(ellipse at 40% 40%, #000 20%, transparent 75%);
+          mask-image: radial-gradient(ellipse at 40% 40%, #000 20%, transparent 75%);
+}
+.login-brand > * { position: relative; z-index: 1; }
+.login-brand .logo { height: 34px; width: auto; align-self: flex-start; }
+.login-brand .hero { max-width: 520px; animation: fadeUp 0.7s ease-out; }
+.login-brand .eyebrow {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 20px;
+  font-size: 0.72rem; font-weight: 700; letter-spacing: 0.6px; text-transform: uppercase;
+  background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.18);
+}
+.login-brand .eyebrow .material-icons-outlined { font-size: 15px; color: #F49AC6; }
+.login-brand h1 { font-size: 2.5rem; line-height: 1.12; font-weight: 800; letter-spacing: -1px; margin: 18px 0 14px; }
+.login-brand h1 .grad {
+  background: linear-gradient(90deg, #FF5C7A, #F06AAE 45%, #9FC3EE);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+}
+.login-brand .lead { font-size: 1rem; line-height: 1.6; color: rgba(255,255,255,0.75); }
+.login-brand .features { list-style: none; margin-top: 28px; display: grid; gap: 12px; }
+.login-brand .features li { display: flex; align-items: center; gap: 12px; font-size: 0.9rem; color: rgba(255,255,255,0.88); }
+.login-brand .features .ico {
+  width: 32px; height: 32px; border-radius: 9px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.14);
+}
+.login-brand .features .ico .material-icons-outlined { font-size: 18px; color: #F49AC6; }
+.login-brand .legal { font-size: 0.72rem; color: rgba(255,255,255,0.45); }
+
+/* ── Form panel ── */
+.login-panel { display: flex; align-items: center; justify-content: center; padding: 40px 24px; background: #fff; }
+.login-card { width: 100%; max-width: 400px; animation: fadeUp 0.6s ease-out; }
+.login-card.shake { animation: shakeX 0.5s ease-in-out; }
+.login-card .logo-color { height: 30px; width: auto; display: block; margin-bottom: 36px; }
+.login-card h2 { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.5px; color: var(--text); }
+.login-card .subtitle { color: var(--muted); font-size: 0.88rem; margin: 6px 0 28px; }
+.login-label { display: block; font-size: 0.76rem; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+.login-field { position: relative; margin-bottom: 18px; }
+.login-field .material-icons-outlined { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--subtle); font-size: 20px; pointer-events: none; }
+.login-field input {
+  width: 100%; padding: 12px 12px 12px 42px; border: 1px solid var(--border-strong); border-radius: 10px;
+  font-size: 0.92rem; font-family: inherit; color: var(--text); outline: none; transition: border-color 0.15s, box-shadow 0.15s;
+}
+.login-field input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-ring); }
+.login-btn {
+  width: 100%; padding: 13px; background: var(--brand-gradient); color: #fff; border: none; border-radius: 10px;
+  font-size: 0.95rem; font-weight: 700; cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;
+  font-family: inherit; box-shadow: 0 8px 24px -10px rgba(211,14,140,0.7); transition: box-shadow 0.15s, filter 0.15s, transform 0.12s;
+}
+.login-btn:hover:not(:disabled) { filter: brightness(1.05) saturate(1.1); box-shadow: 0 10px 28px -10px rgba(211,14,140,0.85); }
+.login-btn:active { transform: translateY(1px); }
+.login-btn:disabled { opacity: 0.7; cursor: progress; }
+.login-btn .btn-spin { width: 18px; height: 18px; border: 2px solid rgba(255,255,255,0.35); border-top-color: #fff; border-radius: 50%; animation: spin 0.6s linear infinite; }
+.sso-divider { display: flex; align-items: center; margin: 20px 0; color: var(--subtle); font-size: 0.78rem; }
+.sso-divider::before, .sso-divider::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.sso-divider span { padding: 0 12px; }
+.sso-btn {
+  display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; padding: 12px;
+  border: 1px solid var(--border-strong); border-radius: 10px; font-size: 0.9rem; font-weight: 600; color: var(--text);
+  background: #fff; cursor: pointer; text-decoration: none; font-family: inherit; transition: all 0.15s;
+}
+.sso-btn:hover { border-color: var(--primary); box-shadow: 0 2px 12px rgba(211,14,140,0.15); }
+.login-footer { margin-top: 28px; font-size: 0.72rem; color: var(--subtle); display: flex; align-items: center; gap: 6px; }
+.login-footer .material-icons-outlined { font-size: 15px; color: #1E9E6A; }
+
+@media (max-width: 960px) {
+  .login-wrap { grid-template-columns: 1fr; }
+  .login-brand { padding: 32px; min-height: auto; }
+  .login-brand h1 { font-size: 1.8rem; }
+  .login-brand .features, .login-brand .legal { display: none; }
+}
+{% endblock %}
+
+{% block body %}
+<div class="login-wrap">
+  <section class="login-brand" aria-hidden="false">
+    <div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div>
+    <div class="grid"></div>
+
+    <img class="logo" src="/static/brand/insight-logo-white.png" alt="Insight" width="138" height="34">
+
+    <div class="hero">
+      <span class="eyebrow"><span class="material-icons-outlined">auto_awesome</span>AI-assisted migration</span>
+      <h1>Modernize your data platform <span class="grad">with confidence.</span></h1>
+      <p class="lead">Insight Migration Studio assesses, converts, moves and validates your data estate — metadata-driven, governed and repeatable.</p>
+      <ul class="features">
+        <li><span class="ico"><span class="material-icons-outlined">insights</span></span>Automated assessment of every schema object</li>
+        <li><span class="ico"><span class="material-icons-outlined">auto_fix_high</span></span>AI-assisted SQL and DDL conversion</li>
+        <li><span class="ico"><span class="material-icons-outlined">verified</span></span>Bronze/Silver medallion loads with built-in validation</li>
+      </ul>
+    </div>
+
+    <div class="legal">&copy; Insight Enterprises, Inc. · Migration Studio v1.0.0</div>
+  </section>
+
+  <section class="login-panel">
+    <div class="login-card" id="loginCard">
+      <img class="logo-color" src="/static/brand/insight-logo.png" alt="Insight" width="121" height="30">
+      <h2>Welcome back</h2>
+      <p class="subtitle">Sign in to Migration Studio to continue.</p>
+
+      {% if error %}
+      <div class="alert alert-error" role="alert">{{ error }}</div>
+      {% endif %}
+
+      <form method="POST" action="/login" id="loginForm">
+        <label class="login-label" for="loginEmail">Email address</label>
+        <div class="login-field">
+          <span class="material-icons-outlined">mail</span>
+          <input id="loginEmail" type="email" name="email" placeholder="name@company.com" autocomplete="username" required value="{{ email or '' }}" {% if not email %}autofocus{% endif %}>
+        </div>
+        <label class="login-label" for="loginPassword">Password</label>
+        <div class="login-field">
+          <span class="material-icons-outlined">lock</span>
+          <input id="loginPassword" type="password" name="password" placeholder="Your password" autocomplete="current-password" required {% if email %}autofocus{% endif %}>
+        </div>
+        <button type="submit" class="login-btn" id="loginBtn">
+          <span class="material-icons-outlined" style="font-size:18px">login</span>
+          Sign in
+        </button>
+      </form>
+
+      {% if sso_enabled %}
+      <div class="sso-divider"><span>or</span></div>
+      <a href="/auth/login" class="sso-btn">
+        <svg width="18" height="18" viewBox="0 0 21 21" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+          <rect x="1" y="1" width="9" height="9" fill="#F25022"/>
+          <rect x="11" y="1" width="9" height="9" fill="#7FBA00"/>
+          <rect x="1" y="11" width="9" height="9" fill="#00A4EF"/>
+          <rect x="11" y="11" width="9" height="9" fill="#FFB900"/>
+        </svg>
+        Sign in with Microsoft
+      </a>
+      {% endif %}
+
+      <div class="login-footer"><span class="material-icons-outlined">verified_user</span>Secured session · Enterprise Edition</div>
+    </div>
+  </section>
+</div>
+
+<script>
+{% if error %}document.getElementById('loginCard').classList.add('shake');{% endif %}
+document.getElementById('loginForm').addEventListener('submit', function () {
+  const btn = document.getElementById('loginBtn');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="btn-spin"></span> Signing in…';
+});
+</script>
+{% endblock %}

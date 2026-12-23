@@ -1,0 +1,66 @@
+# SQL → Snowflake Data Type Mapping Reference
+# This file defines the default type mappings used by the Conversion Cart.
+# Override individual mappings per-client via the UI.
+
+mappings:
+  # ─── Integer Types ─────────────────────────────────
+  bigint: "NUMBER(19,0)"
+  int: "NUMBER(10,0)"
+  smallint: "NUMBER(5,0)"
+  tinyint: "NUMBER(3,0)"
+  mediumint: "NUMBER(7,0)"
+
+  # ─── Boolean ───────────────────────────────────────
+  bit: "BOOLEAN"
+
+  # ─── Decimal / Numeric ─────────────────────────────
+  decimal: "NUMBER"      # Preserves precision/scale from source
+  numeric: "NUMBER"
+  money: "NUMBER(19,4)"
+  smallmoney: "NUMBER(10,4)"
+
+  # ─── Float / Real ──────────────────────────────────
+  float: "FLOAT"
+  real: "FLOAT"
+  double: "FLOAT"
+
+  # ─── Date / Time ───────────────────────────────────
+  date: "DATE"
+  datetime: "TIMESTAMP_NTZ"
+  datetime2: "TIMESTAMP_NTZ"
+  smalldatetime: "TIMESTAMP_NTZ"
+  datetimeoffset: "TIMESTAMP_TZ"
+  time: "TIME"
+  timestamp: "TIMESTAMP_NTZ"
+  year: "NUMBER(4,0)"
+
+  # ─── String Types ──────────────────────────────────
+  char: "CHAR"           # Preserves length
+  varchar: "VARCHAR"     # Preserves length
+  nchar: "VARCHAR"
+  nvarchar: "VARCHAR"
+  text: "VARCHAR(16777216)"
+  ntext: "VARCHAR(16777216)"
+  longtext: "VARCHAR(16777216)"
+  mediumtext: "VARCHAR(16777216)"
+  tinytext: "VARCHAR(255)"
+  enum: "VARCHAR"
+  set: "VARCHAR"
+
+  # ─── Binary Types ──────────────────────────────────
+  binary: "BINARY"
+  varbinary: "BINARY"
+  image: "BINARY"
+  blob: "BINARY"
+  longblob: "BINARY"
+  mediumblob: "BINARY"
+  tinyblob: "BINARY"
+
+  # ─── Special Types ─────────────────────────────────
+  uniqueidentifier: "VARCHAR(36)"
+  xml: "VARIANT"
+  json: "VARIANT"
+  sql_variant: "VARIANT"
+  geography: "GEOGRAPHY"
+  geometry: "VARCHAR"    # Stored as WKT
+  hierarchyid: "VARCHAR"

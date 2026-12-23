@@ -1,0 +1,174 @@
+# Migration Workflow Orchestration
+# Defines the sequence of steps and their dependencies.
+
+workflow:
+  name: "sql_to_snowflake_migration"
+  version: "1.0"
+
+steps:
+  - id: "settings"
+    name: "Settings"
+    description: "Configure Snowflake environment"
+    required: true
+    actions:
+      - "validate_snowflake_connection"
+      - "deploy_infrastructure"
+    outputs:
+      - "snowflake_environment_ready"
+    next: "source"
+
+  - id: "source"
+    name: "Source"
+    description: "Connect and discover source database"
+    required: true
+    depends_on: ["settings"]
+    actions:
+      - "test_source_connection"
+      - "discover_schema"
+      - "select_tables"
+    outputs:
+      - "source_connected"
+      - "tables_selected"
+    next: "assessment"
+
+  - id: "assessment"
+    name: "Assessment"
+    description: "Analyze schema and compute readiness"
+    required: true
+    depends_on: ["source"]
+    actions:
+      - "run_assessment"
+      - "detect_unsupported_features"
+      - "compute_readiness_score"
+    outputs:
+      - "assessment_report"
+      - "readiness_score"
+    next: "conversion"
+
+  - id: "conversion"
+    name: "Conversion"
+    description: "Convert DDL and apply type mappings"
+    required: true
+    depends_on: ["assessment"]
+    actions:
+      - "convert_ddl"
+      - "apply_type_mappings"
+      - "handle_manual_overrides"
+    outputs:
+      - "snowflake_ddl_scripts"
+      - "conversion_report"
+    next: "migration"
+
+  - id: "migration"
+    name: "Migration"
+    description: "Execute data movement"
+    required: true
+    depends_on: ["conversion"]
+    actions:
+      - "create_target_tables"
+      - "execute_full_load"
+      - "execute_incremental"
+      - "retry_failed_tasks"
+    outputs:
+      - "migration_complete"
+      - "migration_progress"
+    next: "validation"
+
+  - id: "validation"
+    name: "Validation"
+    description: "Verify data integrity"
+    required: true
+    depends_on: ["migration"]
+    actions:
+      - "row_count_reconciliation"
+      - "checksum_validation"
+      - "schema_comparison"
+      - "data_quality_rules"
+    outputs:
+      - "validation_report"
+    next: "monitoring"
+
+  - id: "monitoring"
+    name: "Monitoring"
+    description: "Ongoing monitoring and alerting"
+    required: false
+    depends_on: ["migration"]
+    actions:
+      - "track_job_status"
+      - "emit_logs"
+      - "send_alerts"
+      - "record_audit"
+    outputs:
+      - "monitoring_dashboard"
+
+  - id: "cost_governance"
+    name: "Cost & Governance"
+    description: "Track usage and enforce policies"
+    required: false
+    depends_on: ["settings"]
+    actions:
+      - "track_credit_usage"
+      - "enforce_rbac"
+      - "generate_optimization_insights"
+    outputs:
+      - "governance_report"
+
+# Retry policy (applies to all steps)
+retry_policy:
+  max_retries: 3
+  backoff_seconds: [10, 30, 60]
+  retry_on: ["connection_error", "timeout", "transient_error"]
+
+# ══════════════════════════════════════════════════════════════════
+# Snowflake → Microsoft Fabric medallion migration workflow
+# Only Bronze is physically migrated; Silver/Gold are rebuilt in Fabric.
+# ══════════════════════════════════════════════════════════════════
+snowflake_to_fabric:
+  name: "snowflake_to_fabric_migration"
+  version: "1.0"
+  steps:
+    - id: "settings"
+      name: "Connection"
+      description: "Configure Snowflake source + Fabric per-layer targets (Bronze/Silver Lakehouse, Gold Warehouse)"
+      required: true
+      actions: ["test_snowflake_source", "validate_fabric", "map_source_schemas_to_layers"]
+      next: "assessment"
+
+    - id: "assessment"
+      name: "Assessment"
+      description: "Discover Snowflake databases/schemas/tables/views"
+      required: true
+      depends_on: ["settings"]
+      actions: ["discover_metadata"]
+      next: "bronze_ingest"
+
+    - id: "bronze_ingest"
+      name: "Bronze Ingestion"
+      description: "Migrate RAW+BRONZE source data into the Fabric Bronze Lakehouse as Delta (full + incremental)"
+      required: true
+      depends_on: ["assessment"]
+      actions: ["full_load", "incremental_load", "advance_watermark"]
+      next: "silver_build"
+
+    - id: "silver_build"
+      name: "Silver Build"
+      description: "Rebuild Silver in Fabric from Bronze (generated Spark notebooks / Dataflows)"
+      required: false
+      depends_on: ["bronze_ingest"]
+      actions: ["generate_silver_notebooks", "deploy_silver"]
+      next: "gold_build"
+
+    - id: "gold_build"
+      name: "Gold Build"
+      description: "Rebuild Gold in the Fabric Warehouse from Silver (T-SQL dims/facts/aggregates)"
+      required: false
+      depends_on: ["silver_build"]
+      actions: ["generate_gold_sql", "deploy_gold"]
+      next: "validation"
+
+    - id: "validation"
+      name: "Validation"
+      description: "Per-layer reconciliation Snowflake ↔ Fabric (row counts, schema)"
+      required: true
+      depends_on: ["bronze_ingest"]
+      actions: ["reconcile_bronze", "reconcile_silver_gold_reference"]

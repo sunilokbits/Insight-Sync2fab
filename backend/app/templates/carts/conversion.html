@@ -1,0 +1,1051 @@
+{% extends "layout.html" %}
+
+{% block content %}
+{% set FAB = path_ctx and path_ctx.destination_type == 'fabric' %}
+{% set SRC_LBL = (path_ctx.indicator.source_label if path_ctx and path_ctx.indicator else 'Source') %}
+{% if FAB %}
+<!-- ═══════ Any source → Fabric type mapping ═══════ -->
+<div class="cart-header">
+  <h1><span class="step-num">{{ step }}</span> Conversion</h1>
+  <p>{{ SRC_LBL }} → Microsoft Fabric data type mapping, and SQL object conversion (views, stored procedures &amp; functions).</p>
+</div>
+
+<div class="cv-tabs-bar">
+  <button class="cv-tab-btn active" data-tab="mapping" onclick="cvSwitchTab('mapping')">
+    <span class="material-icons-outlined" style="font-size:16px;">swap_horiz</span> Type Mapping
+  </button>
+  <button class="cv-tab-btn" data-tab="sqlconv" onclick="cvSwitchTab('sqlconv')">
+    <span class="material-icons-outlined" style="font-size:16px;">code</span> ConvertSqltoFabric
+  </button>
+</div>
+
+<!-- ═══════ Type Mapping tab ═══════ -->
+<div class="cv-tab-panel" id="cvPanel-mapping">
+<div class="card">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">swap_horiz</span>
+    Data Type Mapping Reference
+  </h3>
+  <div id="mapStatus" style="margin-bottom:12px;"></div>
+  <div style="overflow:auto;">
+    <table class="map-table">
+      <thead><tr><th>{{ SRC_LBL }} Type</th><th></th><th>Fabric (Delta) Type</th></tr></thead>
+      <tbody id="mapBody"></tbody>
+    </table>
+  </div>
+  <div id="mapNotes" style="margin-top:16px;"></div>
+</div>
+
+<!-- ═══════ Per-Table Column Mapping Preview + Override ═══════ -->
+<div class="card">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#B7791F;">table_view</span>
+    Per-Table Column Mapping
+  </h3>
+  <p style="color:#718096; font-size:0.84rem; margin-bottom:12px;">Preview the exact column-level {{ SRC_LBL }} → Fabric mapping for a table and override individual target types where needed.</p>
+  <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; margin-bottom:12px;">
+    <div class="form-group" style="min-width:200px;">
+      <label>Database</label>
+      <select id="cvDbSelect"><option value="">— load databases —</option></select>
+    </div>
+    <div class="form-group" style="min-width:200px;">
+      <label>Schema</label>
+      <select id="cvSchemaSelect"><option value="">— select schema —</option></select>
+    </div>
+    <div class="form-group" style="min-width:200px;">
+      <label>Table</label>
+      <select id="cvTableSelect"><option value="">— select table —</option></select>
+    </div>
+    <button class="btn btn-outline" onclick="cvLoadDatabases()"><span class="material-icons-outlined" style="font-size:16px">refresh</span> Load</button>
+    <button class="btn btn-primary" onclick="cvPreview()"><span class="material-icons-outlined" style="font-size:16px">visibility</span> Preview Mapping</button>
+  </div>
+  <div id="cvStatus"></div>
+  <div style="overflow:auto; margin-top:10px;">
+    <table class="map-table" id="cvTable" style="display:none;">
+      <thead><tr><th>Column</th><th>{{ SRC_LBL }} Type</th><th></th><th>Fabric Type</th><th>Override</th></tr></thead>
+      <tbody id="cvBody"></tbody>
+    </table>
+  </div>
+</div>
+</div> <!-- /panel: mapping -->
+
+<!-- ═══════ ConvertSqltoFabric tab ═══════ -->
+<div class="cv-tab-panel" id="cvPanel-sqlconv" style="display:none;">
+  <div class="card">
+    <h3>
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#9B59B6;">code</span>
+      Convert SQL to Fabric
+    </h3>
+    <p style="color:#718096; font-size:0.84rem; margin-bottom:12px;">
+      Discover {{ SRC_LBL }} views, stored procedures &amp; functions and convert them to Fabric Warehouse T-SQL. Best-effort, regex-based conversion — objects flagged <strong>needs review</strong> or <strong>manual</strong> should be checked before deploying.
+      Fabric Warehouse does not support user-defined functions, so functions are always shown for reference only (not deployable).
+    </p>
+    <div style="display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; margin-bottom:12px;">
+      <div class="form-group" style="min-width:200px;">
+        <label>Database</label>
+        <select id="scDbSelect"><option value="">— load databases —</option></select>
+      </div>
+      <div class="form-group" style="min-width:200px;">
+        <label>Schema <span style="font-weight:400;color:#94A3B8;">(optional)</span></label>
+        <select id="scSchemaSelect"><option value="">All schemas</option></select>
+      </div>
+      <button class="btn btn-outline" onclick="scLoadDatabases()"><span class="material-icons-outlined" style="font-size:16px">refresh</span> Load DBs</button>
+      <button class="btn btn-primary" onclick="scDiscover()"><span class="material-icons-outlined" style="font-size:16px">travel_explore</span> Discover Objects</button>
+    </div>
+    <div id="scStatus" style="margin-bottom:10px;"></div>
+
+    <div style="display:flex; gap:16px; margin-bottom:10px; flex-wrap:wrap;">
+      <span class="stat-badge" id="scStatViews">0 Views</span>
+      <span class="stat-badge" id="scStatProcs">0 Procedures</span>
+      <span class="stat-badge" id="scStatFuncs">0 Functions</span>
+      <div style="margin-left:auto; display:flex; gap:10px; align-items:center;">
+        <span class="badge-auto" id="scBadgeAuto" style="display:none;">0 auto</span>
+        <span class="badge-review" id="scBadgeReview" style="display:none;">0 review</span>
+        <span class="badge-manual" id="scBadgeManual" style="display:none;">0 manual</span>
+      </div>
+    </div>
+
+    <div style="display:flex; gap:10px; align-items:center; margin-bottom:10px; flex-wrap:wrap;">
+      <label style="font-size:0.82rem; display:flex; align-items:center; gap:6px;"><input type="checkbox" id="scSelectAll" onclick="scToggleAll()"> Select All Discovered</label>
+      <button class="btn btn-success" onclick="scConvertSelected()"><span class="material-icons-outlined" style="font-size:16px">transform</span> Convert Selected</button>
+      <span id="scConvertStatus"></span>
+    </div>
+
+    <div style="overflow:auto;">
+      <table class="gv-table" id="scDiscoverTable" style="display:none;">
+        <thead><tr><th style="width:32px;"><input type="checkbox" id="scHeaderChk" onclick="scToggleAll()"></th><th>Type</th><th>Schema</th><th>Name</th></tr></thead>
+        <tbody id="scDiscoverBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Converted results, tabbed like the SQL Server → Snowflake cart -->
+  <div class="card" id="scResultsCard" style="display:none;">
+    <div style="display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; margin-bottom:6px;">
+      <div class="conv-tabs" style="margin-bottom:0; flex:1;">
+        <button class="conv-tab active" data-tab="sc-views" onclick="scSwitchResultTab('views')">
+          <span class="material-icons-outlined">visibility</span> Views <span class="tab-count" id="scTabCountViews">0</span>
+        </button>
+        <button class="conv-tab" data-tab="sc-procedures" onclick="scSwitchResultTab('procedures')">
+          <span class="material-icons-outlined">code</span> Procedures <span class="tab-count" id="scTabCountProcs">0</span>
+        </button>
+        <button class="conv-tab" data-tab="sc-functions" onclick="scSwitchResultTab('functions')">
+          <span class="material-icons-outlined">functions</span> Functions <span class="tab-count" id="scTabCountFuncs">0</span>
+        </button>
+      </div>
+      <button class="btn btn-outline" onclick="scDownloadAllSql()" style="white-space:nowrap;">
+        <span class="material-icons-outlined" style="font-size:16px">download</span> Download All SQL
+      </button>
+    </div>
+    <div class="conv-tab-content active" id="sc-tab-views"><div id="scViewsContent"></div></div>
+    <div class="conv-tab-content" id="sc-tab-procedures"><div id="scProceduresContent"></div></div>
+    <div class="conv-tab-content" id="sc-tab-functions"><div id="scFunctionsContent"></div></div>
+  </div>
+</div>
+
+<style>
+  .cv-tabs-bar { display:flex; gap:2px; margin-bottom:14px; border-bottom:2px solid #E2E8F0; }
+  .cv-tab-btn { display:flex; align-items:center; gap:6px; background:none; border:none; padding:10px 20px; font-size:0.88rem; font-weight:600; color:#718096; cursor:pointer; border-bottom:3px solid transparent; margin-bottom:-2px; border-radius:6px 6px 0 0; }
+  .cv-tab-btn:hover { color:#D30E8C; background:#F8FAFC; }
+  .cv-tab-btn.active { color:#D30E8C; border-bottom-color:#D30E8C; }
+  .stat-badge { background:#EBF4FF; color:#8A1F78; padding:6px 14px; border-radius:20px; font-size:0.82rem; font-weight:600; }
+  .badge-auto { background:#C6F6D5; color:#22543D; padding:4px 10px; border-radius:12px; font-size:0.78rem; font-weight:600; }
+  .badge-review { background:#FED7D7; color:#822727; padding:4px 10px; border-radius:12px; font-size:0.78rem; font-weight:600; }
+  .badge-manual { background:#FEFCBF; color:#744210; padding:4px 10px; border-radius:12px; font-size:0.78rem; font-weight:600; }
+  .gv-table { width:100%; border-collapse:collapse; font-size:0.83rem; }
+  .gv-table th { text-align:left; padding:8px 10px; color:#64748B; border-bottom:2px solid #E2E8F0; font-weight:600; }
+  .gv-table td { padding:6px 10px; border-bottom:1px solid #EDF2F7; }
+
+  .conv-tabs { display:flex; gap:0; border-bottom:2px solid #E2E8F0; margin-bottom:20px; overflow-x:auto; }
+  .conv-tab { padding:10px 18px; border:none; background:none; cursor:pointer; font-size:0.84rem; font-weight:500; color:#718096; border-bottom:3px solid transparent; display:flex; align-items:center; gap:6px; white-space:nowrap; transition:all 0.2s; }
+  .conv-tab:hover { color:#2D3748; background:#F7FAFC; }
+  .conv-tab.active { color:#D30E8C; border-bottom-color:#D30E8C; font-weight:600; }
+  .conv-tab .material-icons-outlined { font-size:18px; }
+  .tab-count { background:#E2E8F0; color:#4A5568; padding:1px 7px; border-radius:10px; font-size:0.72rem; font-weight:600; }
+  .conv-tab.active .tab-count { background:#F7CDE5; color:#8A1F78; }
+  .conv-tab-content { display:none; }
+  .conv-tab-content.active { display:block; }
+
+  .obj-item { border:1px solid #E2E8F0; border-radius:8px; margin-bottom:12px; overflow:hidden; transition:box-shadow 0.2s; }
+  .obj-item:hover { box-shadow:0 2px 8px rgba(0,0,0,0.06); }
+  .obj-header { display:flex; align-items:center; padding:12px 16px; background:#F7FAFC; cursor:pointer; gap:12px; }
+  .obj-header:hover { background:#EDF2F7; }
+  .obj-name { font-weight:600; font-size:0.88rem; color:#2D3748; font-family:monospace; }
+  .obj-schema { color:#718096; font-size:0.78rem; }
+  .obj-status { margin-left:auto; padding:3px 10px; border-radius:12px; font-size:0.72rem; font-weight:600; text-transform:uppercase; }
+  .obj-status.auto { background:#C6F6D5; color:#22543D; }
+  .obj-status.needs_review { background:#FED7D7; color:#822727; }
+  .obj-status.manual { background:#FEFCBF; color:#744210; }
+  .obj-body { display:none; padding:0; }
+  .obj-body.open { display:block; }
+  .ddl-split { display:grid; grid-template-columns:1fr 1fr; gap:0; }
+  .ddl-pane { padding:12px; }
+  .ddl-pane h4 { font-size:0.76rem; color:#718096; margin:0 0 8px 0; text-transform:uppercase; letter-spacing:0.5px; }
+  .ddl-pane pre { background:#0D1117; color:#C9D1D9; padding:14px; border-radius:6px; font-size:0.78rem; max-height:350px; overflow:auto; white-space:pre-wrap; margin:0; line-height:1.5; }
+  .ddl-pane.source pre { background:#1A1D23; }
+  .ddl-pane.target pre { background:#0D1117; }
+  .obj-actions { display:flex; gap:8px; padding:10px 16px; background:#F7FAFC; border-top:1px solid #E2E8F0; }
+  .warn-item { display:flex; gap:10px; align-items:flex-start; padding:8px 12px; border-left:3px solid #E67E22; background:#FFFBF0; margin-bottom:6px; border-radius:0 6px 6px 0; font-size:0.82rem; }
+  .warn-item.warning { border-left-color:#E67E22; background:#FFFBF0; }
+  .warn-item.error { border-left-color:#E53E3E; background:#FED7D7; }
+</style>
+
+<style>
+  .map-table { width:100%; border-collapse:collapse; font-size:0.85rem; }
+  .map-table th { text-align:left; padding:8px 12px; color:#64748B; border-bottom:2px solid #E2E8F0; font-weight:600; }
+  .map-table td { padding:7px 12px; border-bottom:1px solid #EDF2F7; font-family:'SFMono-Regular',Consolas,monospace; }
+  .map-table td.arrow { color:#D30E8C; text-align:center; font-family:inherit; }
+  .map-table .src { color:#582873; font-weight:600; }
+  .map-table .dst { color:#276749; font-weight:600; }
+  .map-table .dst.overridden { color:#B7791F; }
+  .map-notes li { font-size:0.82rem; color:#64748B; margin-bottom:6px; }
+  .ov-input { font-family:'SFMono-Regular',Consolas,monospace; font-size:0.8rem; padding:4px 8px; border:1px solid #E2E8F0; border-radius:5px; width:160px; }
+</style>
+
+<script>
+const CID = 'default';
+async function loadMappings() {
+  const st = document.getElementById('mapStatus');
+  st.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Loading mappings…</span>';
+  try {
+    const r = await fetch('/api/migration-path/type-mappings/' + encodeURIComponent({{ (path_ctx.migration_path if path_ctx else 'snowflake_to_fabric') | tojson }}));
+    const d = await r.json();
+    document.getElementById('mapBody').innerHTML = (d.rows || []).map(m =>
+      `<tr><td class="src">${m.source_type.toUpperCase()}</td><td class="arrow">&rarr;</td><td class="dst">${m.target_type}</td></tr>`
+    ).join('');
+    if (d.notes && d.notes.length) {
+      document.getElementById('mapNotes').innerHTML =
+        '<strong style="font-size:0.85rem;">Notes</strong><ul class="map-notes" style="margin-top:8px; padding-left:18px;">' +
+        d.notes.map(n => `<li>${n}</li>`).join('') + '</ul>';
+    }
+    st.innerHTML = '<span style="color:#2ECC71">&#10003; ' + (d.rows||[]).length + ' type mappings loaded.</span>';
+  } catch (e) {
+    st.innerHTML = '<span style="color:#E74C3C">&#10007; Failed to load mappings.</span>';
+  }
+}
+
+/* ── Per-table column mapping preview + override ── */
+async function cvLoadDatabases() {
+  try {
+    const r = await fetch('/api/snowflake-source/' + CID + '/databases');
+    const d = await r.json();
+    document.getElementById('cvDbSelect').innerHTML = '<option value="">— select —</option>' +
+      (d.databases||[]).map(x => `<option value="${x}">${x}</option>`).join('');
+  } catch (e) {}
+}
+async function cvOnDbChange() {
+  const db = document.getElementById('cvDbSelect').value;
+  const sch = document.getElementById('cvSchemaSelect');
+  sch.innerHTML = '<option value="">— select schema —</option>';
+  document.getElementById('cvTableSelect').innerHTML = '<option value="">— select table —</option>';
+  if (!db) return;
+  const r = await fetch('/api/snowflake-source/' + CID + '/schemas?database=' + encodeURIComponent(db));
+  const d = await r.json();
+  sch.innerHTML = '<option value="">— select schema —</option>' + (d.schemas||[]).map(s => `<option value="${s}">${s}</option>`).join('');
+}
+async function cvOnSchemaChange() {
+  const db = document.getElementById('cvDbSelect').value;
+  const schema = document.getElementById('cvSchemaSelect').value;
+  const tblSel = document.getElementById('cvTableSelect');
+  tblSel.innerHTML = '<option value="">— select table —</option>';
+  if (!db || !schema) return;
+  const r = await fetch('/api/snowflake-source/' + CID + '/tables?database=' + encodeURIComponent(db) + '&schema=' + encodeURIComponent(schema));
+  const d = await r.json();
+  tblSel.innerHTML = '<option value="">— select table —</option>' + (d.tables||[]).map(t => `<option value="${t.table_name}">${t.table_name}</option>`).join('');
+}
+async function cvPreview() {
+  const db = document.getElementById('cvDbSelect').value;
+  const schema = document.getElementById('cvSchemaSelect').value;
+  const table = document.getElementById('cvTableSelect').value;
+  const st = document.getElementById('cvStatus');
+  if (!db || !schema || !table) { st.innerHTML = '<span style="color:#E74C3C">Select database, schema and table.</span>'; return; }
+  st.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Building mapping…</span>';
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/migration/plan', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ tables: [{database: db, schema: schema, table: table}] })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || 'Failed');
+    const cols = (d.tables[0] || {}).columns || [];
+    document.getElementById('cvBody').innerHTML = cols.map(c => `
+      <tr>
+        <td>${c.column_name}</td>
+        <td class="src">${(c.source_type||'').toUpperCase()}</td>
+        <td class="arrow">&rarr;</td>
+        <td class="dst ${c.overridden?'overridden':''}" id="cv-type-${c.column_name}">${c.target_type}${c.overridden?' <span title="Overridden" style="font-size:11px;">&#9998;</span>':''}</td>
+        <td><input type="text" class="ov-input" placeholder="override type" onkeydown="if(event.key==='Enter') cvSaveOverride('${schema}','${table}','${c.column_name}',this.value)"></td>
+      </tr>`).join('') || '<tr><td colspan="5" style="color:#94A3B8;">No columns.</td></tr>';
+    document.getElementById('cvTable').style.display = '';
+    st.innerHTML = '<span style="color:#2ECC71">&#10003; ' + cols.length + ' column(s) mapped.</span>';
+  } catch (e) {
+    st.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+async function cvSaveOverride(schema, table, column, targetType) {
+  targetType = (targetType||'').trim();
+  if (!targetType) return;
+  try {
+    const r = await fetch('/api/fabric/' + CID + '/conversion/override', {
+      method:'PUT', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({schema_name: schema, table_name: table, column_name: column, target_type: targetType})
+    });
+    if (r.ok) {
+      const cell = document.getElementById('cv-type-' + column);
+      if (cell) { cell.textContent = targetType + ' ✎'; cell.classList.add('overridden'); }
+    }
+  } catch (e) {}
+}
+
+/* ── Tab bar switching ── */
+function cvSwitchTab(tab) {
+  document.querySelectorAll('.cv-tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelector(`.cv-tab-btn[data-tab="${tab}"]`).classList.add('active');
+  document.getElementById('cvPanel-mapping').style.display = tab === 'mapping' ? '' : 'none';
+  document.getElementById('cvPanel-sqlconv').style.display = tab === 'sqlconv' ? '' : 'none';
+}
+
+/* ── ConvertSqltoFabric tab ── */
+let scDiscovered = [];
+let scLastReport = null;
+
+async function scLoadDatabases() {
+  try {
+    const r = await fetch('/api/snowflake-source/' + CID + '/databases');
+    const d = await r.json();
+    document.getElementById('scDbSelect').innerHTML = '<option value="">— select —</option>' +
+      (d.databases||[]).map(x => `<option value="${x}">${x}</option>`).join('');
+  } catch (e) {}
+}
+async function scOnDbChange() {
+  const db = document.getElementById('scDbSelect').value;
+  const sch = document.getElementById('scSchemaSelect');
+  sch.innerHTML = '<option value="">All schemas</option>';
+  if (!db) return;
+  try {
+    const r = await fetch('/api/snowflake-source/' + CID + '/schemas?database=' + encodeURIComponent(db));
+    const d = await r.json();
+    sch.innerHTML = '<option value="">All schemas</option>' + (d.schemas||[]).map(s => `<option value="${s}">${s}</option>`).join('');
+  } catch (e) {}
+}
+
+async function scDiscover() {
+  const db = document.getElementById('scDbSelect').value;
+  const schema = document.getElementById('scSchemaSelect').value;
+  const st = document.getElementById('scStatus');
+  if (!db) { st.innerHTML = '<span style="color:#E74C3C">Select a database first.</span>'; return; }
+  st.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Discovering objects…</span>';
+  document.getElementById('scResultsCard').style.display = 'none';
+  try {
+    let url = '/api/fabric-sql-conversion/' + CID + '/objects?database=' + encodeURIComponent(db);
+    if (schema) url += '&schema=' + encodeURIComponent(schema);
+    const r = await fetch(url);
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || 'Failed to discover objects');
+    scDiscovered = [];
+    (d.views||[]).forEach(o => scDiscovered.push({ schema_name: o.schema_name, name: o.view_name, signature: null, object_type:'view' }));
+    (d.procedures||[]).forEach(o => scDiscovered.push({ schema_name: o.schema_name, name: o.name, signature: o.signature || null, object_type:'procedure' }));
+    (d.functions||[]).forEach(o => scDiscovered.push({ schema_name: o.schema_name, name: o.name, signature: o.signature || null, object_type:'function' }));
+
+    document.getElementById('scStatViews').textContent = (d.views||[]).length + ' Views';
+    document.getElementById('scStatProcs').textContent = (d.procedures||[]).length + ' Procedures';
+    document.getElementById('scStatFuncs').textContent = (d.functions||[]).length + ' Functions';
+
+    const tbody = document.getElementById('scDiscoverBody');
+    if (!scDiscovered.length) {
+      tbody.innerHTML = '<tr><td colspan="4" style="color:#94A3B8; text-align:center; padding:16px;">No objects found.</td></tr>';
+    } else {
+      tbody.innerHTML = scDiscovered.map((o, idx) => `
+        <tr>
+          <td><input type="checkbox" class="sc-row-chk" data-idx="${idx}"></td>
+          <td>${escHtml(o.object_type)}</td>
+          <td>${escHtml(o.schema_name)}</td>
+          <td>${escHtml(o.name)}</td>
+        </tr>`).join('');
+    }
+    document.getElementById('scDiscoverTable').style.display = '';
+    document.getElementById('scSelectAll').checked = false;
+    document.getElementById('scHeaderChk').checked = false;
+    st.innerHTML = '<span style="color:#2ECC71">&#10003; ' + scDiscovered.length + ' object(s) discovered.</span>';
+  } catch (e) {
+    st.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+
+function scToggleAll() {
+  const checked = document.getElementById('scSelectAll').checked || document.getElementById('scHeaderChk').checked;
+  document.getElementById('scSelectAll').checked = checked;
+  document.getElementById('scHeaderChk').checked = checked;
+  document.querySelectorAll('.sc-row-chk').forEach(c => c.checked = checked);
+}
+
+async function scConvertSelected() {
+  const idxs = Array.from(document.querySelectorAll('.sc-row-chk:checked')).map(c => parseInt(c.dataset.idx, 10));
+  const st = document.getElementById('scConvertStatus');
+  if (!idxs.length) { st.innerHTML = '<span style="color:#E74C3C">Select at least one object.</span>'; return; }
+  const db = document.getElementById('scDbSelect').value;
+  const refs = idxs.map(i => {
+    const o = scDiscovered[i];
+    return { object_type: o.object_type, schema_name: o.schema_name, name: o.name, signature: o.signature || null };
+  });
+  st.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Converting…</span>';
+  try {
+    const r = await fetch('/api/fabric-sql-conversion/' + CID + '/convert', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ database: db, objects: refs })
+    });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || 'Conversion failed');
+    scRenderResults(d);
+    st.innerHTML = '<span style="color:#2ECC71">&#10003; ' + (d.objects||[]).length + ' object(s) converted.</span>';
+  } catch (e) {
+    st.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+
+function scRenderResults(d) {
+  scLastReport = d;
+  const objs = d.objects || [];
+  const views = objs.filter(o => (o.object_type||'').toLowerCase() === 'view');
+  const procs = objs.filter(o => (o.object_type||'').toLowerCase() === 'procedure');
+  const funcs = objs.filter(o => (o.object_type||'').toLowerCase() === 'function');
+
+  document.getElementById('scTabCountViews').textContent = views.length;
+  document.getElementById('scTabCountProcs').textContent = procs.length;
+  document.getElementById('scTabCountFuncs').textContent = funcs.length;
+
+  scRenderObjectList('scViewsContent', views);
+  scRenderObjectList('scProceduresContent', procs);
+  scRenderObjectList('scFunctionsContent', funcs);
+
+  const setBadge = (id, val, label) => {
+    const el = document.getElementById(id);
+    if (val > 0) { el.style.display = ''; el.textContent = val + ' ' + label; } else { el.style.display = 'none'; }
+  };
+  setBadge('scBadgeAuto', d.auto_converted || 0, 'auto');
+  setBadge('scBadgeReview', d.needs_review || 0, 'review');
+  setBadge('scBadgeManual', d.manual || 0, 'manual');
+
+  document.getElementById('scResultsCard').style.display = '';
+  scSwitchResultTab('views');
+}
+
+function scRenderObjectList(containerId, items) {
+  const container = document.getElementById(containerId);
+  if (!items.length) {
+    container.innerHTML = '<p style="color:#A0AEC0; text-align:center; padding:30px;">No objects of this type converted.</p>';
+    return;
+  }
+  container.innerHTML = items.map((item, idx) => {
+    const type = (item.object_type || '').toLowerCase();
+    const canDeploy = type === 'view' || type === 'procedure';
+    const warnings = item.warnings || [];
+    return `
+    <div class="obj-item">
+      <div class="obj-header" onclick="toggleObj(this)">
+        <span class="material-icons-outlined" style="font-size:16px; color:#A0AEC0;">chevron_right</span>
+        <span class="obj-name">${escHtml(item.source_name)}</span>
+        <span class="obj-schema">${escHtml(item.source_schema)}</span>
+        ${warnings.length ? `<span style="color:#E67E22; font-size:0.75rem;">⚠ ${warnings.length}</span>` : ''}
+        <span class="obj-status ${item.conversion_status}">${item.conversion_status === 'needs_review' ? 'Review' : item.conversion_status}</span>
+      </div>
+      <div class="obj-body" id="obj-${containerId}-${idx}">
+        <div class="ddl-split">
+          <div class="ddl-pane source">
+            <h4>Source ({{ SRC_LBL }})</h4>
+            <pre>${escHtml(item.source_ddl || '-- No source DDL')}</pre>
+          </div>
+          <div class="ddl-pane target">
+            <h4>Target (Fabric T-SQL)</h4>
+            <pre>${escHtml(item.target_ddl || '-- Not converted')}</pre>
+          </div>
+        </div>
+        ${warnings.length ? `
+          <div style="padding:10px 16px; background:#FFFBF0; border-top:1px solid #E2E8F0;">
+            <div style="font-size:0.75rem; color:#E67E22; font-weight:600; margin-bottom:4px;">Warnings:</div>
+            ${warnings.map(w => `<div style="font-size:0.78rem; color:#744210; padding:2px 0;">• ${escHtml(w)}</div>`).join('')}
+          </div>` : ''}
+        <div class="obj-actions">
+          <button class="btn btn-outline" style="padding:4px 12px; font-size:0.76rem;" onclick="scCopyDDL('obj-${containerId}-${idx}')">
+            <span class="material-icons-outlined" style="font-size:14px">content_copy</span> Copy DDL
+          </button>
+          ${canDeploy ? `
+          <button class="btn btn-primary" style="padding:4px 12px; font-size:0.76rem;" onclick="scDeploy('${type}','${escAttr(item.source_schema)}','${escAttr(item.source_name)}','obj-${containerId}-${idx}')">
+            <span class="material-icons-outlined" style="font-size:14px">cloud_upload</span> Deploy to Fabric
+          </button>` : `
+          <span style="font-size:0.75rem; color:#94A3B8; padding:4px 0;">Fabric Warehouse does not support user-defined functions — reference only.</span>`}
+          <span class="sc-deploy-status" id="scDeployStatus-obj-${containerId}-${idx}"></span>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function scCopyDDL(bodyId) {
+  const el = document.querySelector(`#${bodyId} .ddl-pane.target pre`);
+  if (!el) return;
+  navigator.clipboard.writeText(el.textContent || '');
+}
+
+function scDownloadAllSql() {
+  if (!scLastReport || !(scLastReport.objects || []).length) return;
+  const parts = scLastReport.objects.map(o => {
+    const header = `-- ============================================================\n` +
+      `-- ${o.object_type} [${o.source_schema}].[${o.source_name}]\n` +
+      `-- Conversion status: ${o.conversion_status}\n` +
+      (o.warnings && o.warnings.length ? o.warnings.map(w => `-- WARNING: ${w}`).join('\n') + '\n' : '') +
+      `-- ============================================================`;
+    const body = o.target_ddl || '-- Not converted';
+    return `${header}\n${body}\nGO\n`;
+  });
+  const blob = new Blob([parts.join('\n')], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${scLastReport.database || 'fabric'}_convertsqltofabric.sql`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+async function scDeploy(objectType, schema, name, bodyId) {
+  const el = document.querySelector(`#${bodyId} .ddl-pane.target pre`);
+  const statusEl = document.getElementById('scDeployStatus-' + bodyId);
+  if (!el || !statusEl) return;
+  const ddl = el.textContent || '';
+  statusEl.innerHTML = ' <span style="color:#D30E8C"><span class="spinner"></span> Deploying…</span>';
+  try {
+    const r = await fetch('/api/fabric-sql-conversion/' + CID + '/deploy', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ object_type: objectType, schema_name: schema, name: name, ddl: ddl })
+    });
+    const d = await r.json();
+    if (!r.ok || d.success === false) throw new Error(d.error || d.detail || 'Deploy failed');
+    statusEl.innerHTML = ' <span style="color:#2ECC71">&#10003; Deployed</span>';
+  } catch (e) {
+    statusEl.innerHTML = ' <span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+
+function scSwitchResultTab(tab) {
+  document.querySelectorAll('#scResultsCard .conv-tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('#scResultsCard .conv-tab-content').forEach(t => t.classList.remove('active'));
+  document.querySelector(`#scResultsCard [data-tab="sc-${tab}"]`).classList.add('active');
+  document.getElementById(`sc-tab-${tab}`).classList.add('active');
+}
+
+function toggleObj(header) {
+  const body = header.nextElementSibling;
+  const icon = header.querySelector('.material-icons-outlined');
+  body.classList.toggle('open');
+  icon.textContent = body.classList.contains('open') ? 'expand_more' : 'chevron_right';
+}
+
+function escHtml(s) { const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+function escAttr(s) { return (s || '').replace(/'/g, "\\'").replace(/"/g, '&quot;'); }
+
+document.addEventListener('DOMContentLoaded', () => {
+  loadMappings(); cvLoadDatabases(); scLoadDatabases();
+  document.getElementById('cvDbSelect').addEventListener('change', cvOnDbChange);
+  document.getElementById('cvSchemaSelect').addEventListener('change', cvOnSchemaChange);
+  document.getElementById('scDbSelect').addEventListener('change', scOnDbChange);
+});
+</script>
+
+{% else %}
+<div class="cart-header">
+  <h1><span class="step-num">{{ step }}</span> Conversion</h1>
+  <p>Convert ALL SQL objects to Snowflake — Tables, Views, Stored Procedures, Functions, Triggers &amp; Sequences</p>
+</div>
+
+<!-- Run Conversion -->
+<div class="card">
+  <h3>Schema Conversion</h3>
+  <p style="color:#718096; font-size:0.85rem; margin-bottom:14px;">
+    Intelligent T-SQL → Snowflake conversion engine. Converts data types, rewrites syntax
+    (GETDATE→CURRENT_TIMESTAMP, TOP→LIMIT, ISNULL→COALESCE, etc.), and generates Snowflake-native DDL for all objects.
+  </p>
+  <div class="form-group" style="max-width:350px; margin-bottom:14px;">
+    <label>Source Connection</label>
+    <select id="srcSelect"><option value="">Loading sources…</option></select>
+  </div>
+  <button class="btn btn-primary" id="convertBtn" onclick="runConversion()">
+    <span class="material-icons-outlined" style="font-size:16px">transform</span>
+    Run Full Conversion
+  </button>
+  <button class="btn" id="downloadBtn" onclick="downloadExcel()" style="display:none; margin-left:8px; background:#27AE60; color:#fff;">
+    <span class="material-icons-outlined" style="font-size:16px">download</span>
+    Download Excel
+  </button>
+  <span id="convStatus" style="margin-left:12px;"></span>
+</div>
+
+<!-- Summary Stats -->
+<div class="card" id="summaryCard" style="display:none;">
+  <div style="display:flex; gap:16px; flex-wrap:wrap; align-items:center;">
+    <div class="stat-badge" id="statTables">0 Tables</div>
+    <div class="stat-badge" id="statViews">0 Views</div>
+    <div class="stat-badge" id="statProcs">0 Procedures</div>
+    <div class="stat-badge" id="statFuncs">0 Functions</div>
+    <div class="stat-badge" id="statTriggers">0 Triggers</div>
+    <div class="stat-badge" id="statSeqs">0 Sequences</div>
+    <div style="margin-left:auto; display:flex; gap:10px; align-items:center;">
+      <span class="badge-auto" id="badgeAuto">0 auto</span>
+      <span class="badge-review" id="badgeReview">0 review</span>
+    </div>
+  </div>
+</div>
+
+<!-- Tabbed Results -->
+<div class="card" id="resultsCard" style="display:none;">
+  <!-- Tab Navigation -->
+  <div class="conv-tabs">
+    <button class="conv-tab active" data-tab="tables" onclick="switchTab('tables')">
+      <span class="material-icons-outlined">table_chart</span> Tables
+      <span class="tab-count" id="tabCountTables">0</span>
+    </button>
+    <button class="conv-tab" data-tab="views" onclick="switchTab('views')">
+      <span class="material-icons-outlined">visibility</span> Views
+      <span class="tab-count" id="tabCountViews">0</span>
+    </button>
+    <button class="conv-tab" data-tab="procedures" onclick="switchTab('procedures')">
+      <span class="material-icons-outlined">code</span> Procedures
+      <span class="tab-count" id="tabCountProcs">0</span>
+    </button>
+    <button class="conv-tab" data-tab="functions" onclick="switchTab('functions')">
+      <span class="material-icons-outlined">functions</span> Functions
+      <span class="tab-count" id="tabCountFuncs">0</span>
+    </button>
+    <button class="conv-tab" data-tab="triggers" onclick="switchTab('triggers')">
+      <span class="material-icons-outlined">bolt</span> Triggers
+      <span class="tab-count" id="tabCountTriggers">0</span>
+    </button>
+    <button class="conv-tab" data-tab="sequences" onclick="switchTab('sequences')">
+      <span class="material-icons-outlined">tag</span> Sequences
+      <span class="tab-count" id="tabCountSeqs">0</span>
+    </button>
+  </div>
+
+  <!-- Tab Content: Tables -->
+  <div class="conv-tab-content active" id="tab-tables">
+    <div id="tablesContent"></div>
+  </div>
+
+  <!-- Tab Content: Views -->
+  <div class="conv-tab-content" id="tab-views">
+    <div id="viewsContent"></div>
+  </div>
+
+  <!-- Tab Content: Procedures -->
+  <div class="conv-tab-content" id="tab-procedures">
+    <div id="proceduresContent"></div>
+  </div>
+
+  <!-- Tab Content: Functions -->
+  <div class="conv-tab-content" id="tab-functions">
+    <div id="functionsContent"></div>
+  </div>
+
+  <!-- Tab Content: Triggers -->
+  <div class="conv-tab-content" id="tab-triggers">
+    <div id="triggersContent"></div>
+  </div>
+
+  <!-- Tab Content: Sequences -->
+  <div class="conv-tab-content" id="tab-sequences">
+    <div id="sequencesContent"></div>
+  </div>
+</div>
+
+<!-- Warnings Panel -->
+<div class="card" id="warningsCard" style="display:none;">
+  <h3 style="color:#E67E22;">
+    <span class="material-icons-outlined" style="vertical-align:middle">warning</span>
+    Conversion Warnings
+  </h3>
+  <div id="warningsContent"></div>
+</div>
+
+<!-- Deploy All -->
+<div class="card" id="deployCard" style="display:none;">
+  <div style="display:flex; justify-content:space-between; align-items:center;">
+    <div>
+      <h3 style="margin-bottom:4px;">Deploy to Snowflake</h3>
+      <p style="color:#718096; font-size:0.82rem; margin:0;">Execute all converted DDL in dependency order (Sequences → Tables → Views → Functions → Procedures)</p>
+    </div>
+    <button class="btn btn-success" onclick="deployAll()" id="deployBtn">
+      <span class="material-icons-outlined" style="font-size:16px">rocket_launch</span>
+      Deploy All to Snowflake
+    </button>
+  </div>
+  <div id="deployStatus" style="margin-top:12px;"></div>
+</div>
+
+<style>
+.stat-badge {
+  background: #EBF4FF; color: #8A1F78; padding: 6px 14px;
+  border-radius: 20px; font-size: 0.82rem; font-weight: 600;
+}
+.badge-auto { background: #C6F6D5; color: #22543D; padding: 4px 10px; border-radius: 12px; font-size: 0.78rem; font-weight: 600; }
+.badge-review { background: #FED7D7; color: #822727; padding: 4px 10px; border-radius: 12px; font-size: 0.78rem; font-weight: 600; }
+
+.conv-tabs {
+  display: flex; gap: 0; border-bottom: 2px solid #E2E8F0; margin-bottom: 20px; overflow-x: auto;
+}
+.conv-tab {
+  padding: 10px 18px; border: none; background: none; cursor: pointer;
+  font-size: 0.84rem; font-weight: 500; color: #718096;
+  border-bottom: 3px solid transparent; display: flex; align-items: center; gap: 6px;
+  white-space: nowrap; transition: all 0.2s;
+}
+.conv-tab:hover { color: #2D3748; background: #F7FAFC; }
+.conv-tab.active { color: #D30E8C; border-bottom-color: #D30E8C; font-weight: 600; }
+.conv-tab .material-icons-outlined { font-size: 18px; }
+.tab-count {
+  background: #E2E8F0; color: #4A5568; padding: 1px 7px;
+  border-radius: 10px; font-size: 0.72rem; font-weight: 600;
+}
+.conv-tab.active .tab-count { background: #F7CDE5; color: #8A1F78; }
+
+.conv-tab-content { display: none; }
+.conv-tab-content.active { display: block; }
+
+.obj-item {
+  border: 1px solid #E2E8F0; border-radius: 8px; margin-bottom: 12px;
+  overflow: hidden; transition: box-shadow 0.2s;
+}
+.obj-item:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+.obj-header {
+  display: flex; align-items: center; padding: 12px 16px;
+  background: #F7FAFC; cursor: pointer; gap: 12px;
+}
+.obj-header:hover { background: #EDF2F7; }
+.obj-name { font-weight: 600; font-size: 0.88rem; color: #2D3748; font-family: monospace; }
+.obj-schema { color: #718096; font-size: 0.78rem; }
+.obj-status {
+  margin-left: auto; padding: 3px 10px; border-radius: 12px;
+  font-size: 0.72rem; font-weight: 600; text-transform: uppercase;
+}
+.obj-status.auto { background: #C6F6D5; color: #22543D; }
+.obj-status.needs_review { background: #FED7D7; color: #822727; }
+.obj-status.manual { background: #FEFCBF; color: #744210; }
+.obj-status.skipped { background: #E2E8F0; color: #4A5568; }
+
+.obj-body { display: none; padding: 0; }
+.obj-body.open { display: block; }
+
+.ddl-split { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+.ddl-pane { padding: 12px; }
+.ddl-pane h4 { font-size: 0.76rem; color: #718096; margin: 0 0 8px 0; text-transform: uppercase; letter-spacing: 0.5px; }
+.ddl-pane pre {
+  background: #0D1117; color: #C9D1D9; padding: 14px; border-radius: 6px;
+  font-size: 0.78rem; max-height: 350px; overflow: auto; white-space: pre-wrap;
+  margin: 0; line-height: 1.5;
+}
+.ddl-pane.source pre { background: #1A1D23; }
+.ddl-pane.target pre { background: #0D1117; }
+
+.obj-actions {
+  display: flex; gap: 8px; padding: 10px 16px; background: #F7FAFC;
+  border-top: 1px solid #E2E8F0;
+}
+
+.warn-item {
+  display: flex; gap: 10px; align-items: flex-start; padding: 8px 12px;
+  border-left: 3px solid #E67E22; background: #FFFBF0; margin-bottom: 6px;
+  border-radius: 0 6px 6px 0; font-size: 0.82rem;
+}
+.warn-item.info { border-left-color: #3182CE; background: #FDF2F8; }
+.warn-item.error { border-left-color: #E53E3E; background: #FED7D7; }
+</style>
+
+<script>
+const API = '/api';
+const CID = 'default';
+let _report = null;
+
+function parseError(err) {
+  if (typeof err === 'string') return err;
+  if (err && err.detail) {
+    if (typeof err.detail === 'string') return err.detail;
+    if (Array.isArray(err.detail)) return err.detail.map(e => (e.loc ? e.loc.join('.') + ': ' : '') + (e.msg || '')).join('; ');
+  }
+  return JSON.stringify(err);
+}
+
+document.addEventListener('DOMContentLoaded', loadSources);
+
+async function loadSources() {
+  try {
+    const r = await fetch(`${API}/settings/${CID}/sources`);
+    const sources = await r.json();
+    const sel = document.getElementById('srcSelect');
+    if (!sources || !sources.length) {
+      sel.innerHTML = '<option value="">No sources configured – add one in Settings page</option>';
+      return;
+    }
+    sel.innerHTML = sources.map(s => {
+      const c = s.connection || s;
+      const sid = c.source_id || s.source_id || '';
+      const label = (c.database || '') + ' (' + (c.host || '') + ')';
+      return `<option value="${sid}">${label}</option>`;
+    }).join('');
+  } catch (e) {
+    document.getElementById('srcSelect').innerHTML = '<option value="">Failed to load sources</option>';
+  }
+}
+
+async function runConversion() {
+  const sid = document.getElementById('srcSelect').value;
+  const el = document.getElementById('convStatus');
+  if (!sid) { el.innerHTML = '<span style="color:#E74C3C">Please select a source connection first.</span>'; return; }
+  const btn = document.getElementById('convertBtn');
+  btn.disabled = true;
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Converting all SQL objects (tables, views, procs, functions, triggers, sequences)&hellip;</span>';
+
+  try {
+    const r = await fetch(`${API}/conversion/${CID}/${sid}/run`, { method: 'POST' });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    _report = await r.json();
+
+    const total = (_report.tables_converted || 0) + (_report.views_converted || 0) +
+                  (_report.procedures_converted || 0) + (_report.functions_converted || 0) +
+                  (_report.triggers_converted || 0) + (_report.sequences_converted || 0);
+    el.innerHTML = `<span style="color:#2ECC71">&#10003; Conversion complete &mdash; ${total} objects converted</span>`;
+
+    renderSummary(_report);
+    renderAllTabs(_report);
+    renderWarnings(_report.warnings || []);
+
+    document.getElementById('summaryCard').style.display = '';
+    document.getElementById('resultsCard').style.display = '';
+    document.getElementById('deployCard').style.display = '';
+    document.getElementById('downloadBtn').style.display = '';
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+  btn.disabled = false;
+}
+
+function renderSummary(d) {
+  document.getElementById('statTables').textContent = `${d.tables_converted || 0} Tables`;
+  document.getElementById('statViews').textContent = `${d.views_converted || 0} Views`;
+  document.getElementById('statProcs').textContent = `${d.procedures_converted || 0} Procedures`;
+  document.getElementById('statFuncs').textContent = `${d.functions_converted || 0} Functions`;
+  document.getElementById('statTriggers').textContent = `${d.triggers_converted || 0} Triggers`;
+  document.getElementById('statSeqs').textContent = `${d.sequences_converted || 0} Sequences`;
+  document.getElementById('badgeAuto').textContent = `${d.auto_converted || 0} auto`;
+  document.getElementById('badgeReview').textContent = `${d.needs_review || 0} need review`;
+
+  document.getElementById('tabCountTables').textContent = d.tables_converted || 0;
+  document.getElementById('tabCountViews').textContent = d.views_converted || 0;
+  document.getElementById('tabCountProcs').textContent = d.procedures_converted || 0;
+  document.getElementById('tabCountFuncs').textContent = d.functions_converted || 0;
+  document.getElementById('tabCountTriggers').textContent = d.triggers_converted || 0;
+  document.getElementById('tabCountSeqs').textContent = d.sequences_converted || 0;
+}
+
+function switchTab(tab) {
+  document.querySelectorAll('.conv-tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.conv-tab-content').forEach(t => t.classList.remove('active'));
+  document.querySelector(`[data-tab="${tab}"]`).classList.add('active');
+  document.getElementById(`tab-${tab}`).classList.add('active');
+}
+
+function renderAllTabs(d) {
+  // Tables
+  renderObjectList('tablesContent', d.tables.map(t => ({
+    type: 'TABLE', schema: t.source_schema, name: t.source_table,
+    source_ddl: `-- Source: [${t.source_schema}].[${t.source_table}]\n-- Columns: ${t.columns.length}` +
+      (t.clustering_columns && t.clustering_columns.length ? `\n-- Clustered Index: ${t.clustering_columns.join(', ')}` : ''),
+    target_ddl: t.snowflake_ddl,
+    status: 'auto', warnings: [],
+  })));
+
+  // Objects by type
+  const views = (d.objects || []).filter(o => o.object_type === 'VIEW');
+  const procs = (d.objects || []).filter(o => o.object_type === 'PROCEDURE');
+  const funcs = (d.objects || []).filter(o => o.object_type === 'FUNCTION');
+  const triggers = (d.objects || []).filter(o => o.object_type === 'TRIGGER');
+  const seqs = (d.objects || []).filter(o => o.object_type === 'SEQUENCE');
+
+  renderObjectList('viewsContent', views.map(o => ({
+    type: o.object_type, schema: o.source_schema, name: o.source_name,
+    source_ddl: o.source_ddl, target_ddl: o.target_ddl,
+    status: o.conversion_status, warnings: o.warnings || [],
+  })));
+  renderObjectList('proceduresContent', procs.map(o => ({
+    type: o.object_type, schema: o.source_schema, name: o.source_name,
+    source_ddl: o.source_ddl, target_ddl: o.target_ddl,
+    status: o.conversion_status, warnings: o.warnings || [],
+  })));
+  renderObjectList('functionsContent', funcs.map(o => ({
+    type: o.object_type, schema: o.source_schema, name: o.source_name,
+    source_ddl: o.source_ddl, target_ddl: o.target_ddl,
+    status: o.conversion_status, warnings: o.warnings || [],
+  })));
+  renderObjectList('triggersContent', triggers.map(o => ({
+    type: o.object_type, schema: o.source_schema, name: o.source_name,
+    source_ddl: o.source_ddl, target_ddl: o.target_ddl,
+    status: o.conversion_status, warnings: o.warnings || [],
+  })));
+  renderObjectList('sequencesContent', seqs.map(o => ({
+    type: o.object_type, schema: o.source_schema, name: o.source_name,
+    source_ddl: o.source_ddl, target_ddl: o.target_ddl,
+    status: o.conversion_status, warnings: o.warnings || [],
+  })));
+}
+
+function renderObjectList(containerId, items) {
+  const container = document.getElementById(containerId);
+  if (!items.length) {
+    container.innerHTML = '<p style="color:#A0AEC0; text-align:center; padding:30px;">No objects of this type found in the source database.</p>';
+    return;
+  }
+  container.innerHTML = items.map((item, idx) => `
+    <div class="obj-item">
+      <div class="obj-header" onclick="toggleObj(this)">
+        <span class="material-icons-outlined" style="font-size:16px; color:#A0AEC0;">chevron_right</span>
+        <span class="obj-name">${escHtml(item.name)}</span>
+        <span class="obj-schema">${escHtml(item.schema)}</span>
+        ${item.warnings.length ? `<span style="color:#E67E22; font-size:0.75rem;">⚠ ${item.warnings.length}</span>` : ''}
+        <span class="obj-status ${item.status}">${item.status === 'needs_review' ? 'Review' : item.status}</span>
+      </div>
+      <div class="obj-body" id="obj-${containerId}-${idx}">
+        <div class="ddl-split">
+          <div class="ddl-pane source">
+            <h4>Source (T-SQL)</h4>
+            <pre>${escHtml(item.source_ddl || '-- No source DDL')}</pre>
+          </div>
+          <div class="ddl-pane target">
+            <h4>Target (Snowflake)</h4>
+            <pre>${escHtml(item.target_ddl || '-- Not converted')}</pre>
+          </div>
+        </div>
+        ${item.warnings.length ? `
+          <div style="padding:10px 16px; background:#FFFBF0; border-top:1px solid #E2E8F0;">
+            <div style="font-size:0.75rem; color:#E67E22; font-weight:600; margin-bottom:4px;">Warnings:</div>
+            ${item.warnings.map(w => `<div style="font-size:0.78rem; color:#744210; padding:2px 0;">• ${escHtml(w)}</div>`).join('')}
+          </div>` : ''}
+        <div class="obj-actions">
+          <button class="btn btn-outline" style="padding:4px 12px; font-size:0.76rem;" onclick="copyObjDDL('obj-${containerId}-${idx}')">
+            <span class="material-icons-outlined" style="font-size:14px">content_copy</span> Copy DDL
+          </button>
+          <button class="btn btn-outline" style="padding:4px 12px; font-size:0.76rem;" onclick="editObj('${item.type}','${escAttr(item.schema)}','${escAttr(item.name)}')">
+            <span class="material-icons-outlined" style="font-size:14px">edit</span> Edit
+          </button>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function toggleObj(header) {
+  const body = header.nextElementSibling;
+  const icon = header.querySelector('.material-icons-outlined');
+  body.classList.toggle('open');
+  icon.textContent = body.classList.contains('open') ? 'expand_more' : 'chevron_right';
+}
+
+function renderWarnings(warnings) {
+  if (!warnings || !warnings.length) {
+    document.getElementById('warningsCard').style.display = 'none';
+    return;
+  }
+  document.getElementById('warningsCard').style.display = '';
+  const container = document.getElementById('warningsContent');
+  container.innerHTML = warnings.map(w => `
+    <div class="warn-item ${w.severity || 'warning'}">
+      <span class="material-icons-outlined" style="font-size:18px; color:${
+        w.severity === 'error' ? '#E53E3E' : w.severity === 'info' ? '#3182CE' : '#E67E22'
+      }">${w.severity === 'error' ? 'error' : w.severity === 'info' ? 'info' : 'warning'}</span>
+      <div>
+        <strong>${escHtml(w.object_name || '')}</strong>
+        ${escHtml(w.message || '')}
+        ${w.suggestion ? `<div style="color:#718096; font-size:0.78rem; margin-top:2px;">💡 ${escHtml(w.suggestion)}</div>` : ''}
+      </div>
+    </div>
+  `).join('');
+}
+
+function copyObjDDL(bodyId) {
+  const pre = document.querySelector(`#${bodyId} .target pre`);
+  if (pre) {
+    navigator.clipboard.writeText(pre.textContent);
+  }
+}
+
+function editObj(type, schema, name) {
+  const ddlPre = event.target.closest('.obj-item').querySelector('.target pre');
+  const currentDDL = ddlPre ? ddlPre.textContent : '';
+  const newDDL = prompt('Edit Snowflake DDL:', currentDDL);
+  if (newDDL !== null && newDDL !== currentDDL) {
+    const sid = document.getElementById('srcSelect').value;
+    fetch(`${API}/conversion/${CID}/${sid}/override`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_id: CID, source_id: sid, object_type: type,
+        source_schema: schema, source_name: name, target_ddl: newDDL
+      })
+    }).then(r => r.json()).then(d => {
+      if (d.status === 'applied') {
+        ddlPre.textContent = newDDL;
+        const statusEl = event.target.closest('.obj-item').querySelector('.obj-status');
+        if (statusEl) { statusEl.textContent = 'manual'; statusEl.className = 'obj-status manual'; }
+      }
+    });
+  }
+}
+
+async function deployAll() {
+  const sid = document.getElementById('srcSelect').value;
+  const el = document.getElementById('deployStatus');
+  const btn = document.getElementById('deployBtn');
+  if (!sid) { el.innerHTML = '<span style="color:#E74C3C">Select a source first.</span>'; return; }
+
+  btn.disabled = true;
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Deploying DDL to Snowflake (Sequences → Tables → Views → Functions → Procedures)&hellip;</span>';
+
+  try {
+    const r = await fetch(`${API}/conversion/${CID}/${sid}/deploy`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({})
+    });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).detail || r.statusText);
+    const d = await r.json();
+
+    let html = `<div style="margin-top:10px;">
+      <span style="color:#2ECC71; font-weight:600;">✓ ${d.succeeded} succeeded</span>
+      ${d.failed ? `<span style="color:#E74C3C; font-weight:600; margin-left:12px;">✗ ${d.failed} failed</span>` : ''}
+    </div>`;
+
+    if (d.results && d.results.length) {
+      html += '<div style="margin-top:10px; max-height:200px; overflow:auto;">';
+      d.results.forEach(r => {
+        const icon = r.status === 'success' ? '✓' : '✗';
+        const color = r.status === 'success' ? '#2ECC71' : '#E74C3C';
+        html += `<div style="font-size:0.8rem; padding:4px 0; color:${color};">${icon} [${r.object_type}] ${r.name}${r.error ? ' — ' + escHtml(r.error) : ''}</div>`;
+      });
+      html += '</div>';
+    }
+    el.innerHTML = html;
+  } catch (e) {
+    el.innerHTML = `<span style="color:#E74C3C">✗ ${e.message}</span>`;
+  }
+  btn.disabled = false;
+}
+
+function escHtml(s) { const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+function escAttr(s) { return (s || '').replace(/'/g, "\\'").replace(/"/g, '&quot;'); }
+
+function downloadExcel() {
+  const sid = document.getElementById('srcSelect').value;
+  if (!sid) return;
+  window.location.href = `${API}/conversion/${CID}/${sid}/download/excel`;
+}
+</script>
+{% endif %}
+{% endblock %}

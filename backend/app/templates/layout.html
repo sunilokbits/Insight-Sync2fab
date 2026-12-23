@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block title %}{{ page_title }} – Migration Studio{% endblock %}
+
+{% block body %}
+<div class="layout">
+  <!-- Sidebar -->
+  <nav class="sidebar">
+    {% set indicator = path_ctx.indicator if path_ctx else {'source_icon':'storage','source_label':'SQL Server','dest_icon':'ac_unit','dest_label':'Snowflake'} %}
+    <div class="sidebar-brand">
+      <a href="/dashboard" title="Insight Migration Studio">
+        <img class="insight-logo" src="/static/brand/insight-logo-white.png" alt="Insight" width="105" height="26">
+      </a>
+      <div class="product">
+        <div class="avatar"><span class="material-icons-outlined" id="sidebarDstAvatarIcon" style="font-size:16px">{{ indicator.dest_icon }}</span></div>
+        <div class="brand-text">
+          <h2>Migration Studio</h2>
+          <small id="sidebarPathSmall">Sync2Fab · AI-assisted</small>
+        </div>
+      </div>
+    </div>
+
+    <div class="sidebar-divider"></div>
+    <ul class="nav-list">
+      {% set nav_items = [
+        ("Dashboard",         "/dashboard",       "grid_view",         0),
+        ("Settings",          "/settings",        "settings",          1),
+        ("Assessment",        "/assessment",       "assessment",        2),
+        ("Job Configuration", "/job-configuration", "work",              3),
+        ("Job Scheduler",     "/scheduler",        "schedule",          4),
+        ("Conversion",        "/conversion",       "transform",         5),
+        ("Data Movement",     "/data-movement",    "swap_horiz",        6),
+        ("Data Migration",    "/data-migration",   "sync_alt",          7),
+        ("Validation",        "/validation",       "fact_check",        8),
+        ("Monitoring",        "/monitoring",        "monitor",           9),
+        ("FinOps",            "/cost-governance",  "savings",           10),
+        ("Reports",           "/reports",          "summarize",         11),
+        ("Data Modeling",     "/data-modeling",    "hub",               12),
+      ] %}
+      {% set allowed = user_session.permissions if user_session and user_session.permissions else [] %}
+      {% set visible_pages = path_ctx.visible_pages if path_ctx and path_ctx.visible_pages else [] %}
+      {% for label, path, icon, step in nav_items %}
+      {% if (not allowed or path in allowed) and (not visible_pages or path in visible_pages) %}
+      <li class="nav-item">
+        <a href="{{ path }}" class="{{ 'active' if active_path == path else '' }}">
+          <span class="material-icons-outlined icon">{{ icon }}</span>
+          {{ label }}
+          {% if step > 0 %}
+          <span class="step-badge">{{ nav_step(path, path_ctx) }}</span>
+          {% endif %}
+        </a>
+      </li>
+      {% endif %}
+      {% endfor %}
+      {% if user_session and user_session.role == 'admin' %}
+      <li class="nav-item" style="margin-top:8px; border-top:1px solid rgba(255,255,255,0.08); padding-top:8px;">
+        <a href="/users" class="{{ 'active' if active_path == '/users' else '' }}">
+          <span class="material-icons-outlined icon">admin_panel_settings</span>
+          Users
+        </a>
+      </li>
+      {% endif %}
+    </ul>
+    <div class="sidebar-footer">
+      {% if user_session %}
+      <div class="sidebar-user">
+        <span class="material-icons-outlined">account_circle</span>
+        <span class="name">{{ user_session.display_name }}</span>
+        <span class="role">{{ user_session.role }}</span>
+      </div>
+      {% endif %}
+      <form method="POST" action="/logout" style="margin:0;">
+        <button type="submit" class="btn-signout">
+          <span class="material-icons-outlined" style="font-size:18px">logout</span>
+          Sign Out
+        </button>
+      </form>
+      <small>Insight · v1.0.0 · Enterprise Edition</small>
+    </div>
+  </nav>
+
+  <!-- Main Content -->
+  <main class="main">
+    <!-- Top Bar with Welcome + Help -->
+    <div class="topbar">
+      <div class="topbar-left">
+      {% if user_session %}
+      <div class="welcome-banner">
+        <div class="welcome-avatar">
+          <span class="material-icons-outlined">account_circle</span>
+        </div>
+        <div class="welcome-text">
+          <span class="welcome-greeting">Welcome back,</span>
+          <span class="welcome-name">{{ user_session.display_name }}</span>
+          <span class="welcome-role role-{{ user_session.role }}">{{ user_session.role | upper }}</span>
+        </div>
+      </div>
+      {% else %}
+      <div></div>
+      {% endif %}
+      <!-- Migration-path indicator -->
+      <div class="path-indicator">
+        <span class="path-chip src"><span class="material-icons-outlined" id="sidebarSrcIcon">{{ indicator.source_icon }}</span><span id="sidebarSrcLabel">{{ indicator.source_label }}</span></span>
+        <span class="material-icons-outlined path-arrow">arrow_forward</span>
+        <span class="path-chip dst"><span class="material-icons-outlined" id="sidebarDstIcon">{{ indicator.dest_icon }}</span><span id="sidebarDstLabel">{{ indicator.dest_label }}</span></span>
+      </div>
+      </div>
+      <a href="/help" target="_blank" class="help-topbtn" title="Help &amp; Documentation" style="align-self:center;">
+        <span class="material-icons-outlined" style="font-size:18px;">help_outline</span>
+        Help
+      </a>
+    </div>
+    {% block content %}{% endblock %}
+  </main>
+</div>
+
+{% include "chatbot_widget.html" %}
+{% endblock %}

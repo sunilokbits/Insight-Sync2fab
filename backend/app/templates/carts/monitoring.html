@@ -1,0 +1,613 @@
+{% extends "layout.html" %}
+
+{% block content %}
+<div class="cart-header">
+  <h1><span class="step-num">{{ step }}</span> Monitoring</h1>
+  <p>Real-time migration tracking, system health, and run inspection</p>
+</div>
+
+<!-- ═══════ System Health ═══════ -->
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+    <h3 style="margin-bottom:0;">
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#2ECC71;">monitor_heart</span>
+      System Health
+    </h3>
+    <button class="btn btn-outline" onclick="loadHealth()" style="padding:4px 12px; font-size:0.78rem;">
+      <span class="material-icons-outlined" style="font-size:14px">refresh</span> Check
+    </button>
+  </div>
+  <div id="healthContainer" class="form-grid">
+    <div class="health-card" id="hcSnowflake">
+      <span class="material-icons-outlined" style="font-size:28px; color:#A0AEC0;">ac_unit</span>
+      <div class="health-label">Snowflake</div>
+      <div class="health-status" id="hsSnowflake">Checking...</div>
+    </div>
+    <div class="health-card" id="hcSource">
+      <span class="material-icons-outlined" style="font-size:28px; color:#A0AEC0;">storage</span>
+      <div class="health-label">Source DB</div>
+      <div class="health-status" id="hsSource">Checking...</div>
+    </div>
+    <div class="health-card" id="hcWarehouses">
+      <span class="material-icons-outlined" style="font-size:28px; color:#A0AEC0;">dns</span>
+      <div class="health-label">Warehouses</div>
+      <div class="health-status" id="hsWarehouses">--</div>
+    </div>
+    <div class="health-card" id="hcMetadata">
+      <span class="material-icons-outlined" style="font-size:28px; color:#A0AEC0;">table_chart</span>
+      <div class="health-label">Metadata Tables</div>
+      <div class="health-status" id="hsMetadata">--</div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══════ Migration Jobs ═══════ -->
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+    <h3 style="margin-bottom:0;">
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">rocket_launch</span>
+      Active Migration Jobs
+    </h3>
+    <button class="btn btn-outline" onclick="loadJobs()" style="padding:4px 12px; font-size:0.78rem;">
+      <span class="material-icons-outlined" style="font-size:14px">refresh</span> Refresh
+    </button>
+  </div>
+  <div id="jobsContainer"><p style="color:#D30E8C; font-size:0.85rem;"><span class="spinner"></span> Loading jobs&hellip;</p></div>
+</div>
+
+<!-- ═══════ Run ID Inspector ═══════ -->
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
+    <h3 style="margin-bottom:0;">
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">manage_search</span>
+      Run ID Inspector
+    </h3>
+    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <select id="runIdSelect" style="min-width:340px; font-size:0.82rem;" onchange="inspectRun()">
+        <option value="">— select a run —</option>
+      </select>
+      <button class="btn btn-outline" onclick="loadRunIds()" style="padding:4px 12px; font-size:0.78rem;">
+        <span class="material-icons-outlined" style="font-size:14px">refresh</span>
+      </button>
+    </div>
+  </div>
+  <div id="runInspectorContainer" style="display:none;">
+    <!-- Batch Summary -->
+    <div id="runBatchSummary" style="margin-bottom:14px;"></div>
+    <!-- Table Execution Status -->
+    <h4 style="margin:0 0 8px; font-size:0.85rem; color:#4A5568;">
+      <span class="material-icons-outlined" style="font-size:15px; vertical-align:middle;">table_chart</span>
+      Table Execution
+    </h4>
+    <div id="runTablesContainer" style="overflow:auto; margin-bottom:14px;"></div>
+    <!-- Validation Results -->
+    <h4 style="margin:0 0 8px; font-size:0.85rem; color:#4A5568;">
+      <span class="material-icons-outlined" style="font-size:15px; vertical-align:middle;">fact_check</span>
+      Validation Results
+    </h4>
+    <div id="runValidationsContainer" style="overflow:auto;"></div>
+  </div>
+  <p id="runInspectorEmpty" style="color:#94A3B8; font-size:0.82rem; margin:0;">
+    Select a Run ID above to inspect batch summary, per-table execution, row counts, validation results, and error messages.
+  </p>
+</div>
+
+<!-- ═══════ Migration History (from Snowflake) ═══════ -->
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+    <h3 style="margin-bottom:0;">
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#9B59B6;">history</span>
+      Migration History ({{ 'LH_Control' if path_ctx and path_ctx.destination_type == 'fabric' else 'Snowflake' }})
+    </h3>
+    <button class="btn btn-outline" onclick="loadMigrationHistory()" style="padding:4px 12px; font-size:0.78rem;">
+      <span class="material-icons-outlined" style="font-size:14px">refresh</span> Refresh
+    </button>
+  </div>
+  <div id="historyContainer"><p style="color:#D30E8C; font-size:0.85rem;"><span class="spinner"></span> Loading history&hellip;</p></div>
+</div>
+
+<style>
+.health-card { text-align:center; padding:16px; border-radius:10px; border:1px solid #E2E8F0; transition:all 0.3s; }
+.health-card.ok { border-color:#C6F6D5; background:#F0FFF4; }
+.health-card.ok .material-icons-outlined { color:#2ECC71 !important; }
+.health-card.err { border-color:#FED7D7; background:#FFF5F5; }
+.health-card.err .material-icons-outlined { color:#E74C3C !important; }
+.health-label { font-size:0.82rem; color:#4A5568; font-weight:600; margin-top:6px; }
+.health-status { font-size:0.75rem; color:#718096; margin-top:4px; }
+.mon-table { width:100%; border-collapse:collapse; font-size:0.82rem; }
+.mon-table th { text-align:left; padding:8px; border-bottom:2px solid #E2E8F0; background:#F7FAFC; font-size:0.78rem; color:#4A5568; }
+.mon-table td { padding:6px 8px; border-bottom:1px solid #EDF2F7; }
+.mon-table tr:hover { background:#FDF2F8; }
+.job-progress { height:6px; background:#EDF2F7; border-radius:4px; overflow:hidden; margin-top:4px; }
+.job-progress-bar { height:100%; border-radius:4px; transition:width 0.5s; }
+.st-badge { padding:2px 8px; border-radius:10px; font-size:0.7rem; font-weight:600; text-transform:uppercase; }
+.st-running { background:#F7CDE5; color:#8A1F78; }
+.st-completed { background:#C6F6D5; color:#22543D; }
+.st-failed { background:#FED7D7; color:#9B2C2C; }
+.st-pending { background:#EDF2F7; color:#718096; }
+.st-success { background:#C6F6D5; color:#22543D; }
+</style>
+
+<script>
+const API = '/api';
+const CID = 'default';
+const FAB = {{ 'true' if path_ctx and path_ctx.destination_type == 'fabric' else 'false' }};
+const SRC_TYPE = {{ (path_ctx.source_type if path_ctx else '') | tojson }};
+const SRC_LBL = {{ ((path_ctx.indicator.source_label if path_ctx and path_ctx.indicator else '') or 'Source') | tojson }};
+
+document.addEventListener('DOMContentLoaded', () => {
+  loadHealth();
+  loadJobs();
+  loadMigrationHistory();
+  if (FAB) { loadRunIds(); }
+});
+
+/* ═══════ System Health ═══════ */
+async function loadHealth() {
+  if (FAB) return loadHealthFabric();
+  try {
+    const r = await fetch(`${API}/monitoring/${CID}/health`);
+    const h = await r.json();
+
+    // Snowflake
+    const sfCard = document.getElementById('hcSnowflake');
+    const sfSt = document.getElementById('hsSnowflake');
+    if (h.snowflake_connected) {
+      sfCard.className = 'health-card ok';
+      sfSt.innerHTML = '<span style="color:#2ECC71; font-weight:600;">Connected</span>';
+    } else {
+      sfCard.className = 'health-card err';
+      sfSt.innerHTML = '<span style="color:#E74C3C;">Disconnected</span>';
+    }
+
+    // Source
+    const srcCard = document.getElementById('hcSource');
+    const srcSt = document.getElementById('hsSource');
+    if (h.source_connected) {
+      srcCard.className = 'health-card ok';
+      srcSt.innerHTML = '<span style="color:#2ECC71; font-weight:600;">Connected</span>';
+    } else {
+      srcCard.className = 'health-card err';
+      srcSt.innerHTML = '<span style="color:#E74C3C;">Not reachable</span>';
+    }
+
+    // Warehouses
+    const whCard = document.getElementById('hcWarehouses');
+    const whSt = document.getElementById('hsWarehouses');
+    whCard.className = 'health-card ok';
+    whSt.innerHTML = `<span style="color:#2ECC71;">${h.warehouses_active || 0} active</span> / <span style="color:#F39C12;">${h.warehouses_suspended || 0} suspended</span>`;
+
+    // Metadata
+    const metaCard = document.getElementById('hcMetadata');
+    const metaSt = document.getElementById('hsMetadata');
+    if (h.metadata_tables_exist) {
+      metaCard.className = 'health-card ok';
+      metaSt.innerHTML = `<span style="color:#2ECC71;">${h.metadata_rows || 0} records</span>`;
+    } else {
+      metaCard.className = 'health-card err';
+      metaSt.innerHTML = '<span style="color:#A0AEC0;">Not found</span>';
+    }
+  } catch (e) {
+    document.getElementById('hsSnowflake').textContent = 'Error';
+  }
+}
+
+/* ── Fabric flow: health from LH_Control (workspace/lakehouse tables) ── */
+async function loadHealthFabric() {
+  try {
+    const r = await fetch(`${API}/fabric/${CID}/control/status`);
+    const h = await r.json();
+    const tables = h.tables || {};
+    const names = Object.keys(tables);
+    const present = names.filter(n => tables[n]).length;
+
+    // Source card: is the active path's source saved with a host/account?
+    const sfCard = document.getElementById('hcSnowflake');
+    const sfSt = document.getElementById('hsSnowflake');
+    sfCard.querySelector('.health-label').textContent = SRC_LBL;
+    if (SRC_TYPE !== 'snowflake') sfCard.querySelector('.material-icons-outlined').textContent = 'storage';
+    let srcOk = false, srcDetail = '';
+    try {
+      const sr = await fetch(`${API}/settings/${CID}/sources`);
+      const list = ((await sr.json()) || []).map(s => s.connection || s);
+      const src = list.find(s => s.source_type === SRC_TYPE);
+      srcOk = !!(src && (src.host || src.account));
+      srcDetail = src ? (src.database || src.host || '') : '';
+    } catch (e) { /* fall through to "not configured" */ }
+    sfCard.className = 'health-card ' + (srcOk ? 'ok' : 'err');
+    sfSt.innerHTML = srcOk
+      ? '<span style="color:#2ECC71; font-weight:600;">Configured</span>' +
+        (srcDetail ? '<br><span style="color:#718096;">' + String(srcDetail).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])) + '</span>' : '')
+      : '<span style="color:#E74C3C;">Not configured — set it up in Settings</span>';
+
+    const srcCard = document.getElementById('hcSource');
+    const srcSt = document.getElementById('hsSource');
+    srcCard.querySelector('.health-label').textContent = 'Fabric Destination';
+    srcCard.querySelector('.material-icons-outlined').textContent = 'hexagon';
+    if (h.configured) {
+      srcCard.className = 'health-card ok';
+      srcSt.innerHTML = '<span style="color:#2ECC71; font-weight:600;">Fabric reachable</span>';
+    } else {
+      srcCard.className = 'health-card err';
+      srcSt.innerHTML = '<span style="color:#E74C3C;">Fabric destination not configured</span>';
+    }
+
+    const whCard = document.getElementById('hcWarehouses');
+    const whSt = document.getElementById('hsWarehouses');
+    whCard.className = 'health-card ok';
+    whCard.querySelector('.material-icons-outlined').textContent = 'workspaces';
+    whCard.querySelector('.health-label').textContent = 'LH_Control Tables';
+    whSt.innerHTML = `<span style="color:#2ECC71;">${present} present</span> / <span style="color:#F39C12;">${names.length - present} missing</span>`;
+
+    const metaCard = document.getElementById('hcMetadata');
+    const metaSt = document.getElementById('hsMetadata');
+    metaCard.querySelector('.health-label').textContent = 'Control Tables Ready';
+    if (present > 0) {
+      metaCard.className = 'health-card ok';
+      metaSt.innerHTML = `<span style="color:#2ECC71;">${names.filter(n => tables[n]).join(', ') || '—'}</span>`;
+    } else {
+      metaCard.className = 'health-card err';
+      metaSt.innerHTML = '<span style="color:#A0AEC0;">Not initialized — run Data Migration once.</span>';
+    }
+  } catch (e) {
+    document.getElementById('hsSnowflake').textContent = 'Error';
+  }
+}
+
+/* ═══════ Active Jobs ═══════ */
+async function loadJobs() {
+  if (FAB) return loadJobsFabric();
+  const el = document.getElementById('jobsContainer');
+  try {
+    const r = await fetch(`${API}/monitoring/${CID}/jobs`);
+    const jobs = await r.json();
+
+    if (!jobs.length) {
+      el.innerHTML = '<p style="color:#718096; font-size:0.85rem;">No active migration jobs. Start a migration from the <a href="/data-migration" style="color:#D30E8C;">Data Migration</a> page.</p>';
+      return;
+    }
+
+    let h = '';
+    jobs.forEach(j => {
+      const pct = j.total_tables > 0 ? Math.round((j.completed_tables / j.total_tables) * 100) : 0;
+      const st = j.status || 'unknown';
+      const stClass = st === 'completed' ? 'st-completed' : st === 'running' ? 'st-running' : st === 'failed' ? 'st-failed' : 'st-pending';
+      const barColor = st === 'completed' ? '#2ECC71' : st === 'failed' ? '#E74C3C' : '#D30E8C';
+
+      h += `<div style="border:1px solid #E2E8F0; border-radius:10px; padding:14px; margin-bottom:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <code style="font-size:0.78rem; background:#EDF2F7; padding:2px 8px; border-radius:4px;">${j.run_id}</code>
+            <span class="st-badge ${stClass}" style="margin-left:8px;">${st}</span>
+          </div>
+          <div style="font-size:0.78rem; color:#718096;">${j.started_at ? j.started_at.substring(0, 19) : ''}</div>
+        </div>
+        <div class="job-progress" style="margin-top:10px;">
+          <div class="job-progress-bar" style="width:${pct}%; background:${barColor};"></div>
+        </div>
+        <div style="display:flex; justify-content:space-between; margin-top:8px; font-size:0.78rem; color:#718096;">
+          <span>${pct}% complete (${j.completed_tables}/${j.total_tables} tables)</span>
+          <span>
+            ${j.running_tables > 0 ? `<span style="color:#D30E8C; font-weight:600;">${j.running_tables} running</span> | ` : ''}
+            ${j.failed_tables > 0 ? `<span style="color:#E74C3C; font-weight:600;">${j.failed_tables} failed</span> | ` : ''}
+            ${j.rows_migrated > 0 ? `${j.rows_migrated.toLocaleString()} rows` : ''}
+          </span>
+        </div>
+      </div>`;
+    });
+    el.innerHTML = h;
+  } catch (e) {
+    el.innerHTML = `<p style="color:#E74C3C; font-size:0.85rem;">Failed: ${e.message}</p>`;
+  }
+}
+
+/* ── Fabric flow: jobs from medallion run history (per run_id, date-stamped) ── */
+async function loadJobsFabric() {
+  const el = document.getElementById('jobsContainer');
+  try {
+    const r = await fetch(`${API}/fabric/${CID}/job/runs`);
+    const d = await r.json();
+    const runs = d.runs || [];
+
+    if (!runs.length) {
+      el.innerHTML = '<p style="color:#718096; font-size:0.85rem;">No migration jobs yet. Start a Bronze/Silver run from the <a href="/data-migration" style="color:#D30E8C;">Data Migration</a> page.</p>';
+      return;
+    }
+
+    let h = '';
+    runs.slice(0, 15).forEach(j => {
+      const pct = j.total > 0 ? Math.round((j.bronze_ok / j.total) * 100) : 0;
+      const st = j.success ? 'completed' : (j.bronze_ok > 0 ? 'running' : 'failed');
+      const stClass = st === 'completed' ? 'st-completed' : st === 'running' ? 'st-running' : 'st-failed';
+      const barColor = st === 'completed' ? '#2ECC71' : st === 'failed' ? '#E74C3C' : '#D30E8C';
+      const failedCount = j.total - j.bronze_ok;
+
+      h += `<div style="border:1px solid #E2E8F0; border-radius:10px; padding:14px; margin-bottom:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <code style="font-size:0.78rem; background:#EDF2F7; padding:2px 8px; border-radius:4px;">${j.run_id}</code>
+            <span class="st-badge ${stClass}" style="margin-left:8px;">${st}</span>
+            <span style="font-size:0.72rem; color:#718096; margin-left:6px;">${j.load_type || 'full'}</span>
+          </div>
+          <div style="font-size:0.78rem; color:#718096;">${j.run_at ? j.run_at.substring(0, 19) : ''}</div>
+        </div>
+        <div class="job-progress" style="margin-top:10px;">
+          <div class="job-progress-bar" style="width:${pct}%; background:${barColor};"></div>
+        </div>
+        <div style="display:flex; justify-content:space-between; margin-top:8px; font-size:0.78rem; color:#718096;">
+          <span>Bronze ${j.bronze_ok}/${j.total} · Silver ${j.silver_ok}/${j.total}</span>
+          <span>
+            ${failedCount > 0 ? `<span style="color:#E74C3C; font-weight:600;">${failedCount} failed</span>` : ''}
+          </span>
+        </div>
+      </div>`;
+    });
+    el.innerHTML = h;
+  } catch (e) {
+    el.innerHTML = `<p style="color:#E74C3C; font-size:0.85rem;">Failed: ${e.message}</p>`;
+  }
+}
+
+/* ═══════ Migration History ═══════ */
+async function loadMigrationHistory() {
+  if (FAB) return loadMigrationHistoryFabric();
+  const el = document.getElementById('historyContainer');
+  try {
+    const r = await fetch(`${API}/monitoring/${CID}/migration-history?limit=30`);
+    const records = await r.json();
+
+    if (!records.length) {
+      el.innerHTML = '<p style="color:#718096; font-size:0.85rem;">No migration history found in Snowflake. Run a data migration first.</p>';
+      return;
+    }
+
+    let h = '<table class="mon-table"><thead><tr>';
+    h += '<th>Source Table</th><th>Target</th><th>Mode</th><th style="text-align:right;">Rows</th><th>Status</th><th>Last Migrated</th><th>Run ID</th>';
+    h += '</tr></thead><tbody>';
+    records.forEach(rec => {
+      const st = (rec.status || '').toLowerCase();
+      const stClass = st === 'completed' || st === 'success' ? 'st-completed' : st === 'failed' ? 'st-failed' : 'st-pending';
+      h += `<tr>
+        <td style="font-weight:500;">${rec.source_schema}.${rec.source_table}</td>
+        <td style="font-size:0.78rem;">${rec.target_table || ''}</td>
+        <td><span style="font-size:0.72rem; background:#FDF2F8; color:#8A1F78; padding:2px 6px; border-radius:4px;">${rec.mode}</span></td>
+        <td style="text-align:right; font-weight:600;">${(rec.row_count || 0).toLocaleString()}</td>
+        <td><span class="st-badge ${stClass}">${rec.status || '-'}</span></td>
+        <td style="font-size:0.75rem; color:#718096;">${rec.last_migrated ? rec.last_migrated.substring(0, 19) : '-'}</td>
+        <td style="font-size:0.7rem; font-family:monospace; color:#A0AEC0;">${(rec.run_id || '').substring(0, 12)}</td>
+      </tr>`;
+    });
+    h += '</tbody></table>';
+    el.innerHTML = h;
+  } catch (e) {
+    el.innerHTML = `<p style="color:#E74C3C; font-size:0.85rem;">Failed: ${e.message}</p>`;
+  }
+}
+
+/* ── Fabric flow: history flattened from medallion run results ── */
+async function loadMigrationHistoryFabric() {
+  const el = document.getElementById('historyContainer');
+  try {
+    const r = await fetch(`${API}/fabric/${CID}/job/runs`);
+    const d = await r.json();
+    const runs = d.runs || [];
+
+    const rows = [];
+    runs.forEach(run => {
+      (run.results || []).forEach(rec => {
+        rows.push({
+          source: rec.source || '',
+          table: rec.table || '',
+          run_id: rec.run_id || run.run_id,
+          run_at: run.run_at,
+          bronze_status: (rec.bronze || {}).status || '-',
+          bronze_rows: (rec.bronze || {}).rows || 0,
+          silver_status: (rec.silver || {}).status || '-',
+          silver_rows: (rec.silver || {}).rows || 0,
+        });
+      });
+    });
+
+    if (!rows.length) {
+      el.innerHTML = '<p style="color:#718096; font-size:0.85rem;">No migration history yet. Run a data migration first.</p>';
+      return;
+    }
+
+    let h = '<table class="mon-table"><thead><tr>';
+    h += '<th>Source Table</th><th style="text-align:right;">Bronze Rows</th><th>Bronze</th><th style="text-align:right;">Silver Rows</th><th>Silver</th><th>Run At</th><th>Run ID</th>';
+    h += '</tr></thead><tbody>';
+    rows.slice(0, 30).forEach(rec => {
+      const bClass = rec.bronze_status === 'success' ? 'st-completed' : rec.bronze_status === 'failed' ? 'st-failed' : 'st-pending';
+      const sClass = rec.silver_status === 'success' ? 'st-completed' : rec.silver_status === 'failed' ? 'st-failed' : 'st-pending';
+      h += `<tr>
+        <td style="font-weight:500;">${rec.source}</td>
+        <td style="text-align:right; font-weight:600;">${(rec.bronze_rows || 0).toLocaleString()}</td>
+        <td><span class="st-badge ${bClass}">${rec.bronze_status}</span></td>
+        <td style="text-align:right; font-weight:600;">${(rec.silver_rows || 0).toLocaleString()}</td>
+        <td><span class="st-badge ${sClass}">${rec.silver_status}</span></td>
+        <td style="font-size:0.75rem; color:#718096;">${rec.run_at ? rec.run_at.substring(0, 19) : '-'}</td>
+        <td style="font-size:0.7rem; font-family:monospace; color:#A0AEC0;">${(rec.run_id || '').substring(0, 18)}</td>
+      </tr>`;
+    });
+    h += '</tbody></table>';
+    el.innerHTML = h;
+  } catch (e) {
+    el.innerHTML = `<p style="color:#E74C3C; font-size:0.85rem;">Failed: ${e.message}</p>`;
+  }
+}
+
+/* ═══════ Run ID Inspector ═══════ */
+let _tableErrorStore = [];
+let _validationMsgStore = [];
+
+function downloadTextFile(filename, text) {
+  const blob = new Blob([text], { type: 'text/plain' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = filename;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+function downloadRunError(kind, idx) {
+  const store = kind === 'table' ? _tableErrorStore : _validationMsgStore;
+  const item = store[idx];
+  if (!item) return;
+  downloadTextFile(item.filename, item.text);
+}
+function errorLink(kind, idx) {
+  return ` <a href="#" onclick="downloadRunError('${kind}', ${idx}); return false;"
+    title="Download full error message" style="white-space:nowrap; color:#D30E8C; font-weight:600; text-decoration:none;">
+    <span class="material-icons-outlined" style="font-size:13px; vertical-align:middle;">download</span></a>`;
+}
+
+async function loadRunIds() {
+  try {
+    const r = await fetch(`${API}/fabric/${CID}/metadata/runs?limit=60`);
+    const d = await r.json();
+    const runs = d.runs || [];
+    const sel = document.getElementById('runIdSelect');
+    if (!runs.length) {
+      sel.innerHTML = '<option value="">— no runs yet —</option>';
+      return;
+    }
+    sel.innerHTML = '<option value="">— select a run —</option>' +
+      runs.map(run => {
+        const when = (run.started_at || '').substring(0, 19).replace('T', ' ');
+        const st = (run.status || '').toUpperCase();
+        const stIcon = st === 'SUCCESS' ? '✓' : st === 'FAILED' ? '✗' : st === 'PARTIAL_FAILED' ? '⚠' : '⟳';
+        const label = `${run.run_id}  ·  ${when}  ·  ${st} ${stIcon}  ·  ${run.success_count||0}/${run.total_tables||0} tables`;
+        return `<option value="${run.run_id}">${label}</option>`;
+      }).join('');
+  } catch (e) {
+    document.getElementById('runIdSelect').innerHTML = '<option value="">— failed to load —</option>';
+  }
+}
+
+async function inspectRun() {
+  const runId = document.getElementById('runIdSelect').value;
+  const container = document.getElementById('runInspectorContainer');
+  const emptyMsg = document.getElementById('runInspectorEmpty');
+  if (!runId) {
+    container.style.display = 'none';
+    emptyMsg.style.display = '';
+    return;
+  }
+  emptyMsg.style.display = 'none';
+  container.style.display = '';
+  document.getElementById('runBatchSummary').innerHTML = '<p style="color:#D30E8C; font-size:0.82rem;"><span class="spinner"></span> Loading…</p>';
+  document.getElementById('runTablesContainer').innerHTML = '';
+  document.getElementById('runValidationsContainer').innerHTML = '';
+  _tableErrorStore = [];
+  _validationMsgStore = [];
+
+  try {
+    const r = await fetch(`${API}/fabric/${CID}/metadata/runs/${encodeURIComponent(runId)}`);
+    const d = await r.json();
+    const batch = d.batch || {};
+    const tables = d.tables || [];
+    const validations = d.validations || [];
+
+    // ── Batch Summary ──
+    const st = (batch.status || '-').toUpperCase();
+    const stClass = st === 'SUCCESS' ? 'st-completed' : st === 'FAILED' ? 'st-failed' : st === 'PARTIAL_FAILED' ? 'st-running' : 'st-pending';
+    const dur = batch.duration_sec ? `${batch.duration_sec}s` : '—';
+    const started = (batch.started_at || '').substring(0, 19).replace('T', ' ');
+    const completed = (batch.completed_at || '').substring(0, 19).replace('T', ' ');
+    document.getElementById('runBatchSummary').innerHTML =
+      `<div style="display:flex; gap:12px; flex-wrap:wrap; align-items:center; padding:10px 14px;
+                   background:#F7FAFC; border-radius:8px; border:1px solid #E2E8F0; font-size:0.82rem;">
+        <span><strong>Run ID:</strong> <code style="background:#EDF2F7; padding:2px 8px; border-radius:4px;">${runId}</code></span>
+        <span class="st-badge ${stClass}">${st}</span>
+        <span><strong>Load:</strong> ${batch.load_type || '—'}</span>
+        <span><strong>Tables:</strong> ${batch.success_count || 0} ✓ / ${batch.failed_count || 0} ✗ / ${batch.total_tables || 0} total</span>
+        <span><strong>Started:</strong> ${started || '—'}</span>
+        <span><strong>Completed:</strong> ${completed || '—'}</span>
+        <span><strong>Duration:</strong> ${dur}</span>
+        ${batch.message ? `<span style="color:#718096;">${batch.message}</span>` : ''}
+      </div>`;
+
+    // ── Table Execution ──
+    if (!tables.length) {
+      document.getElementById('runTablesContainer').innerHTML =
+        '<p style="color:#94A3B8; font-size:0.82rem;">No table execution records found for this run.</p>';
+    } else {
+      let th = '<table class="mon-table"><thead><tr>';
+      th += '<th>Source Table</th><th>Target</th><th>Layer</th><th>Status</th>';
+      th += '<th style="text-align:right;">Rows Read</th><th style="text-align:right;">Rows Written</th>';
+      th += '<th style="text-align:right;">Attempts</th><th style="text-align:right;">Duration</th>';
+      th += '<th>Error</th></tr></thead><tbody>';
+      const layerColors = { bronze: '#CD7F32', silver: '#94A3B8', gold: '#F0C420' };
+      tables.forEach(t => {
+        const tst = (t.status || '').toUpperCase();
+        const tClass = tst === 'SUCCESS' ? 'st-completed' : tst === 'FAILED' ? 'st-failed' : 'st-pending';
+        const layer = (t.layer || 'bronze').toLowerCase();
+        const lc = layerColors[layer] || '#D30E8C';
+        let errCell = '';
+        if (t.error_message) {
+          const idx = _tableErrorStore.push({
+            filename: `error_${(t.source_fqn || 'table').replace(/[^a-z0-9]+/gi, '_')}_${layer}_${runId}.txt`,
+            text: t.error_message,
+          }) - 1;
+          errCell = `<span style="display:inline-block; max-width:180px; overflow:hidden; text-overflow:ellipsis; vertical-align:middle;">${t.error_message}</span>${errorLink('table', idx)}`;
+        }
+        th += `<tr>
+          <td style="font-weight:500; font-size:0.78rem;">${t.source_fqn || ''}</td>
+          <td style="font-size:0.78rem;">${t.target_table || ''}</td>
+          <td><span style="font-size:0.7rem; font-weight:600; color:${lc}; text-transform:capitalize;">${layer}</span></td>
+          <td><span class="st-badge ${tClass}">${tst}</span></td>
+          <td style="text-align:right; font-weight:600;">${(t.rows_read || 0).toLocaleString()}</td>
+          <td style="text-align:right; font-weight:600;">${(t.rows_written || 0).toLocaleString()}</td>
+          <td style="text-align:right;">${t.attempts || 1}</td>
+          <td style="text-align:right;">${t.duration_sec ? t.duration_sec + 's' : '—'}</td>
+          <td style="font-size:0.72rem; color:#E74C3C; white-space:nowrap;">${errCell}</td>
+        </tr>`;
+      });
+      th += '</tbody></table>';
+      document.getElementById('runTablesContainer').innerHTML = th;
+    }
+
+    // ── Validation Results ──
+    if (!validations.length) {
+      document.getElementById('runValidationsContainer').innerHTML =
+        '<p style="color:#94A3B8; font-size:0.82rem;">No validation results linked to this run. Run validation with this Run ID to populate.</p>';
+    } else {
+      let vh = '<table class="mon-table"><thead><tr>';
+      vh += '<th>Source Table</th><th>Target</th><th>Type</th>';
+      vh += '<th style="text-align:right;">Source Rows</th><th style="text-align:right;">Target Rows</th>';
+      vh += '<th>Row Match</th><th>Schema</th><th>Status</th><th>Message</th>';
+      vh += '</tr></thead><tbody>';
+      validations.forEach(v => {
+        const vst = (v.status || 'pass').toLowerCase();
+        const vClass = vst === 'pass' ? 'st-completed' : vst === 'mismatch' ? 'st-running' : 'st-failed';
+        const rowTick = v.row_match === true ? '<span style="color:#2ECC71">✓</span>' : v.row_match === false ? '<span style="color:#E74C3C">✗</span>' : '—';
+        const schemaTick = v.schema_match === true ? '<span style="color:#2ECC71">✓</span>' : v.schema_match === false ? '<span style="color:#E74C3C">✗</span>' : '—';
+        let msgCell = v.message || '';
+        if (v.message && vst !== 'pass') {
+          const idx = _validationMsgStore.push({
+            filename: `validation_${(v.table_fqn || 'table').replace(/[^a-z0-9]+/gi, '_')}_${runId}.txt`,
+            text: v.message,
+          }) - 1;
+          msgCell = `<span style="display:inline-block; max-width:160px; overflow:hidden; text-overflow:ellipsis; vertical-align:middle;">${v.message}</span>${errorLink('validation', idx)}`;
+        }
+        vh += `<tr>
+          <td style="font-size:0.78rem; font-weight:500;">${v.table_fqn || ''}</td>
+          <td style="font-size:0.78rem;">${v.target_table || ''}</td>
+          <td style="font-size:0.72rem;">${v.validation_type || ''}</td>
+          <td style="text-align:right; font-weight:600;">${(v.source_rows || 0).toLocaleString()}</td>
+          <td style="text-align:right; font-weight:600;">${(v.target_rows || 0).toLocaleString()}</td>
+          <td style="text-align:center;">${rowTick}</td>
+          <td style="text-align:center;">${schemaTick}</td>
+          <td><span class="st-badge ${vClass}">${vst}</span></td>
+          <td style="font-size:0.72rem; color:#718096; white-space:nowrap;">${msgCell}</td>
+        </tr>`;
+      });
+      vh += '</tbody></table>';
+      document.getElementById('runValidationsContainer').innerHTML = vh;
+    }
+  } catch (e) {
+    document.getElementById('runBatchSummary').innerHTML =
+      `<p style="color:#E74C3C; font-size:0.82rem;">Failed to load run detail: ${e.message}</p>`;
+  }
+}
+</script>
+{% endblock %}

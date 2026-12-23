@@ -1,0 +1,88 @@
+# ══════════════════════════════════════════════════════════════════
+# Azure Synapse Analytics → Microsoft Fabric Data Type Mapping Reference
+# ══════════════════════════════════════════════════════════════════
+# Used by the Conversion cart when migrationPath = synapse_to_fabric.
+# Source types are T-SQL types as reported by Synapse dedicated/serverless
+# SQL pools (INFORMATION_SCHEMA.COLUMNS.DATA_TYPE). Target types are Fabric
+# Lakehouse (Delta / Spark SQL) types; a parallel Fabric Warehouse (T-SQL)
+# override is provided where it differs materially.
+#
+# Keys are normalised T-SQL type names (lower-case, no precision).
+# Precision/scale on DECIMAL/NUMERIC is preserved by the conversion
+# service at runtime.
+# ══════════════════════════════════════════════════════════════════
+
+mappings:
+  # ─── Integer ────────────────────────────────────────
+  bigint: "BIGINT"
+  int: "INT"
+  smallint: "SMALLINT"
+  tinyint: "SMALLINT"           # Delta has no TINYINT distinct from SMALLINT
+
+  # ─── Boolean ────────────────────────────────────────
+  bit: "BOOLEAN"
+
+  # ─── Decimal / Numeric ──────────────────────────────
+  decimal: "DECIMAL(38,0)"      # precision/scale preserved at runtime
+  numeric: "DECIMAL(38,0)"
+  money: "DECIMAL(19,4)"
+  smallmoney: "DECIMAL(10,4)"
+
+  # ─── Float / Real ───────────────────────────────────
+  float: "DOUBLE"
+  real: "FLOAT"
+
+  # ─── Date / Time ────────────────────────────────────
+  date: "DATE"
+  datetime: "TIMESTAMP"
+  datetime2: "TIMESTAMP"
+  smalldatetime: "TIMESTAMP"
+  datetimeoffset: "TIMESTAMP"   # Delta timestamps are UTC-normalised
+  time: "STRING"                # Delta has no TIME type; stored as HH:MM:SS string
+
+  # ─── String ─────────────────────────────────────────
+  char: "STRING"
+  varchar: "STRING"
+  nchar: "STRING"
+  nvarchar: "STRING"
+  text: "STRING"
+  ntext: "STRING"
+
+  # ─── Binary ─────────────────────────────────────────
+  binary: "BINARY"
+  varbinary: "BINARY"
+  image: "BINARY"
+
+  # ─── Special ────────────────────────────────────────
+  uniqueidentifier: "STRING"
+  xml: "STRING"                 # Serialised as text in Delta
+  sql_variant: "STRING"
+  geography: "STRING"           # Stored as WKT/GeoJSON string
+  geometry: "STRING"
+  hierarchyid: "STRING"
+
+# ─── Fabric Warehouse (T-SQL) reference overrides ──────
+# Only used when the target is a Fabric Warehouse rather than a Lakehouse.
+warehouse_overrides:
+  bigint: "BIGINT"
+  int: "INT"
+  bit: "BIT"
+  decimal: "DECIMAL(38,0)"
+  numeric: "DECIMAL(38,0)"
+  varchar: "VARCHAR(8000)"
+  nvarchar: "VARCHAR(8000)"
+  text: "VARCHAR(8000)"
+  datetime: "DATETIME2(6)"
+  datetime2: "DATETIME2(6)"
+  datetimeoffset: "DATETIME2(6)"
+  xml: "VARCHAR(8000)"
+  varbinary: "VARBINARY(8000)"
+  uniqueidentifier: "VARCHAR(36)"
+
+# ─── Notes surfaced in the Conversion UI ───────────────
+notes:
+  - "Fabric Lakehouse tables are Delta/Parquet — XML/sql_variant/geography/geometry are serialised to STRING."
+  - "DATETIMEOFFSET is normalised to UTC TIMESTAMP in Delta (timezone offset is dropped)."
+  - "Synapse TIME has no Delta equivalent and is stored as a STRING (HH:MM:SS[.fffffff])."
+  - "DECIMAL/NUMERIC precision and scale are carried across unchanged (max 38 digits)."
+  - "IDENTITY columns become plain numeric columns — use a Fabric Warehouse IDENTITY or IDENTITY-equivalent notebook logic if auto-increment is required."

@@ -1,0 +1,560 @@
+{% extends "layout.html" %}
+
+{% block content %}
+{% set FAB = path_ctx and path_ctx.destination_type == 'fabric' %}
+{% if FAB %}
+<!-- ═══════ Cost & Governance (any source → Fabric) ═══════ -->
+<div class="cart-header">
+  <h1><span class="step-num">{{ step }}</span> FinOps</h1>
+  <p>Fabric capacity &amp; workspace info, RBAC role assignments, and migration cost/optimization insights derived from migration run history.</p>
+</div>
+
+<!-- ── Capacity & Workspace ── -->
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center;">
+    <h3 style="margin:0;"><span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">bolt</span> Capacity &amp; Workspace</h3>
+    <button class="btn btn-outline" onclick="fgLoadCapacity()"><span class="material-icons-outlined" style="font-size:16px">refresh</span> Refresh</button>
+  </div>
+  <div id="fgCapacity" style="margin-top:12px;"><span style="color:#94A3B8;">Loading…</span></div>
+</div>
+
+<!-- ── RBAC: Workspace Role Assignments ── -->
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+    <h3 style="margin:0;"><span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#8E44AD;">admin_panel_settings</span> Workspace RBAC</h3>
+    <div class="admin-only" style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+      <input type="text" id="fgPrincipalId" placeholder="Principal object ID (AAD)" style="min-width:220px; padding:6px 10px; border:1px solid #E2E8F0; border-radius:6px; font-size:0.82rem;">
+      <select id="fgPrincipalType" style="padding:6px 10px; border:1px solid #E2E8F0; border-radius:6px; font-size:0.82rem;">
+        <option value="User">User</option><option value="Group">Group</option><option value="ServicePrincipal">Service Principal</option>
+      </select>
+      <select id="fgRole" style="padding:6px 10px; border:1px solid #E2E8F0; border-radius:6px; font-size:0.82rem;">
+        <option value="Admin">Admin</option><option value="Member">Member</option><option value="Contributor">Contributor</option><option value="Viewer" selected>Viewer</option>
+      </select>
+      <button class="btn btn-primary" onclick="fgAddRole()"><span class="material-icons-outlined" style="font-size:16px">add</span> Grant</button>
+    </div>
+  </div>
+  <div id="fgRoleStatus" style="margin-top:8px;"></div>
+  <div style="overflow:auto; margin-top:10px;">
+    <table class="gv-table" id="fgRoleTable">
+      <thead><tr><th>Principal</th><th>Type</th><th>Role</th></tr></thead>
+      <tbody id="fgRoleBody"><tr><td colspan="3" style="color:#94A3B8;">Loading…</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- ── Migration Cost & Optimization Insights ── -->
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center;">
+    <h3 style="margin:0;"><span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#B7791F;">insights</span> Migration Cost &amp; Optimization Insights</h3>
+    <button class="btn btn-primary" onclick="fgLoadInsights()"><span class="material-icons-outlined" style="font-size:16px">analytics</span> Analyze</button>
+  </div>
+  <p style="color:#718096; font-size:0.84rem; margin:8px 0;">Derived from migration run history — retry rates, failure rates, and throughput.</p>
+  <div id="fgInsightsSummary" style="display:none; margin-bottom:12px; display:flex; gap:24px; flex-wrap:wrap;"></div>
+  <div id="fgInsights"><span style="color:#94A3B8;">Click Analyze to generate insights.</span></div>
+</div>
+
+<style>
+  .gv-table { width:100%; border-collapse:collapse; font-size:0.83rem; }
+  .gv-table th { text-align:left; padding:8px 12px; color:#64748B; border-bottom:2px solid #E2E8F0; font-weight:600; }
+  .gv-table td { padding:7px 12px; border-bottom:1px solid #EDF2F7; }
+  .insight-card { padding:12px 14px; border-radius:8px; margin-bottom:10px; border-left:4px solid #CBD5E1; }
+  .insight-card.info { border-color:#D30E8C; background:#FCEEF6; }
+  .insight-card.warning { border-color:#F39C12; background:#FEF9E7; }
+  .insight-card.critical { border-color:#E74C3C; background:#FDEDEC; }
+  .insight-card h4 { margin:0 0 4px; font-size:0.9rem; }
+  .insight-card p { margin:2px 0; font-size:0.82rem; color:#4A5568; }
+</style>
+
+<script>
+const CID = 'default';
+async function fgLoadCapacity() {
+  const el = document.getElementById('fgCapacity');
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Loading…</span>';
+  try {
+    const r = await fetch('/api/fabric-governance/' + CID + '/capacity');
+    const d = await r.json();
+    if (!d.success) { el.innerHTML = '<span style="color:#E67E22;">' + (d.message||'Unavailable') + '</span>'; return; }
+    el.innerHTML = `<div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(160px,1fr)); gap:12px;">
+      <div><div style="font-size:0.72rem; color:#718096; text-transform:uppercase;">Capacity</div><div style="font-weight:600;">${d.capacity_name||'—'}</div></div>
+      <div><div style="font-size:0.72rem; color:#718096; text-transform:uppercase;">SKU</div><div style="font-weight:600;">${d.sku||'—'}</div></div>
+      <div><div style="font-size:0.72rem; color:#718096; text-transform:uppercase;">State</div><div style="font-weight:600;">${d.state||'—'}</div></div>
+      <div><div style="font-size:0.72rem; color:#718096; text-transform:uppercase;">Region</div><div style="font-weight:600;">${d.region||'—'}</div></div>
+    </div>` + (d.message ? `<p style="color:#94A3B8; font-size:0.8rem; margin-top:10px;">${d.message}</p>` : '');
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">Failed to load capacity info.</span>';
+  }
+}
+async function fgLoadRoles() {
+  const body = document.getElementById('fgRoleBody');
+  const st = document.getElementById('fgRoleStatus');
+  try {
+    const r = await fetch('/api/fabric-governance/' + CID + '/roles');
+    const d = await r.json();
+    if (!d.success) {
+      const msg = /403|Forbidden/i.test(d.message || '')
+        ? 'Not permitted: the app\'s Fabric identity needs the <strong>Admin</strong> role on this workspace to list role assignments.'
+        : (d.message || 'Unavailable');
+      body.innerHTML = '<tr><td colspan="3" style="color:#E67E22;">' + msg + '</td></tr>'; return;
+    }
+    body.innerHTML = (d.assignments||[]).map(a =>
+      `<tr><td>${a.principal_name}</td><td>${a.principal_type}</td><td><strong>${a.role}</strong></td></tr>`
+    ).join('') || '<tr><td colspan="3" style="color:#94A3B8;">No role assignments found.</td></tr>';
+  } catch (e) {
+    body.innerHTML = '<tr><td colspan="3" style="color:#E74C3C;">Failed to load.</td></tr>';
+  }
+}
+async function fgAddRole() {
+  const principal_id = document.getElementById('fgPrincipalId').value.trim();
+  const principal_type = document.getElementById('fgPrincipalType').value;
+  const role = document.getElementById('fgRole').value;
+  const st = document.getElementById('fgRoleStatus');
+  if (!principal_id) { st.innerHTML = '<span style="color:#E74C3C">Enter a principal object ID.</span>'; return; }
+  st.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Granting…</span>';
+  try {
+    const r = await fetch('/api/fabric-governance/' + CID + '/roles', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({principal_id, principal_type, role})
+    });
+    const d = await r.json();
+    st.innerHTML = d.success
+      ? '<span style="color:#2ECC71">&#10003; ' + d.message + '</span>'
+      : '<span style="color:#E74C3C">&#10007; ' + (d.message||'Failed') + '</span>';
+    fgLoadRoles();
+  } catch (e) {
+    st.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+async function fgLoadInsights() {
+  const el = document.getElementById('fgInsights');
+  const sumEl = document.getElementById('fgInsightsSummary');
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Analyzing…</span>';
+  try {
+    const r = await fetch('/api/fabric-governance/' + CID + '/optimize', {method:'POST'});
+    const d = await r.json();
+    if (d.runs_analyzed) {
+      sumEl.style.display = 'flex';
+      sumEl.innerHTML = `
+        <div><div style="font-size:1.4rem; font-weight:700;">${d.runs_analyzed}</div><div style="font-size:0.75rem; color:#718096;">Runs Analyzed</div></div>
+        <div><div style="font-size:1.4rem; font-weight:700; color:#582873;">${(d.total_rows_moved||0).toLocaleString()}</div><div style="font-size:0.75rem; color:#718096;">Rows Moved</div></div>
+        <div><div style="font-size:1.4rem; font-weight:700; color:#B7791F;">${(d.avg_throughput_rows_per_sec||0).toLocaleString()}</div><div style="font-size:0.75rem; color:#718096;">Avg Throughput</div></div>
+        <div><div style="font-size:1.4rem; font-weight:700; color:#2ECC71;">${d.success_rate_pct||0}%</div><div style="font-size:0.75rem; color:#718096;">Success Rate</div></div>`;
+    }
+    el.innerHTML = (d.insights||[]).map(i => `
+      <div class="insight-card ${i.severity}">
+        <h4>${i.title}</h4>
+        <p>${i.description}</p>
+        <p><strong>Recommendation:</strong> ${i.recommendation}</p>
+      </div>`).join('') || '<p style="color:#94A3B8;">No insights available.</p>';
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">Failed to analyze.</span>';
+  }
+}
+document.addEventListener('DOMContentLoaded', () => { fgLoadCapacity(); fgLoadRoles(); });
+</script>
+
+{% else %}
+<div class="cart-header">
+  <h1><span class="step-num">{{ step }}</span> FinOps</h1>
+  <p>Monitor Snowflake credit usage, warehouse performance, RBAC, and optimize costs</p>
+</div>
+
+<!-- ═══════ Credit Summary ═══════ -->
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+    <h3 style="margin-bottom:0;">
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">payments</span>
+      Credit Usage Summary
+    </h3>
+    <div style="display:flex; gap:8px; align-items:center;">
+      <select id="periodDays" onchange="refreshCosts()" style="padding:4px 10px; font-size:0.8rem; border-radius:6px; border:1px solid #E2E8F0;">
+        <option value="7">Last 7 days</option>
+        <option value="30" selected>Last 30 days</option>
+        <option value="90">Last 90 days</option>
+      </select>
+      <button class="btn btn-outline" onclick="refreshCosts()" style="padding:4px 12px; font-size:0.78rem;">
+        <span class="material-icons-outlined" style="font-size:14px">refresh</span> Refresh
+      </button>
+    </div>
+  </div>
+  <span id="creditStatus" style="font-size:0.82rem;"></span>
+
+  <div class="form-grid" id="creditSummary" style="margin-top:12px;">
+    <div class="card" style="text-align:center; padding:20px; background:linear-gradient(135deg, #FDF2F8, #F0FFF4);">
+      <div style="font-size:2.2rem; font-weight:700; color:#D30E8C;" id="totalCredits">--</div>
+      <div style="color:#718096; font-size:0.82rem;">Total Credits Used</div>
+    </div>
+    <div class="card" style="text-align:center; padding:20px; background:linear-gradient(135deg, #FEF3C7, #FFFBEB);">
+      <div style="font-size:2.2rem; font-weight:700; color:#D69E2E;" id="estCost">--</div>
+      <div style="color:#718096; font-size:0.82rem;">Estimated Cost (USD)</div>
+    </div>
+    <div class="card" style="text-align:center; padding:20px;">
+      <div style="font-size:2.2rem; font-weight:700; color:#9B59B6;" id="whCredits">--</div>
+      <div style="color:#718096; font-size:0.82rem;">Warehouse Credits</div>
+    </div>
+    <div class="card" style="text-align:center; padding:20px;">
+      <div style="font-size:2.2rem; font-weight:700; color:#2ECC71;" id="storageGB">--</div>
+      <div style="color:#718096; font-size:0.82rem;">Storage (GB)</div>
+    </div>
+  </div>
+  <div style="display:flex; gap:20px; margin-top:10px;">
+    <div style="font-size:0.78rem; color:#718096;">
+      <span class="material-icons-outlined" style="font-size:12px; vertical-align:middle;">info</span>
+      Cloud Services: <strong id="cloudCredits">0.00</strong> credits | Storage Cost: <strong id="storageCost">$0.00</strong>/mo
+    </div>
+  </div>
+</div>
+
+<!-- ═══════ Daily Usage Chart ═══════ -->
+<div class="card" id="dailyChartCard" style="display:none;">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#9B59B6;">trending_up</span>
+    Daily Credit Usage Trend
+  </h3>
+  <div id="dailyChart" style="height:180px; display:flex; align-items:flex-end; gap:2px; padding:10px 0;"></div>
+  <div id="dailyChartLabels" style="display:flex; justify-content:space-between; font-size:0.7rem; color:#A0AEC0; padding:0 4px;"></div>
+</div>
+
+<!-- ═══════ Warehouse Breakdown ═══════ -->
+<div class="card" id="whCard" style="display:none;">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#D30E8C;">dns</span>
+    Warehouse Breakdown
+  </h3>
+  <div id="whTable"></div>
+</div>
+
+<!-- ═══════ Top Expensive Queries ═══════ -->
+<div class="card" id="queriesCard" style="display:none;">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#E74C3C;">query_stats</span>
+    Top Expensive Queries (by execution time)
+  </h3>
+  <div id="queriesTable"></div>
+</div>
+
+<!-- ═══════ RBAC Management ═══════ -->
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+    <h3 style="margin-bottom:0;">
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#F39C12;">admin_panel_settings</span>
+      Role-Based Access Control (RBAC)
+    </h3>
+    <button class="btn btn-outline" onclick="loadRoles()" style="padding:4px 12px; font-size:0.78rem;">
+      <span class="material-icons-outlined" style="font-size:14px">refresh</span> Refresh Roles
+    </button>
+  </div>
+  <div id="rbacTable"><p style="color:#D30E8C; font-size:0.85rem;"><span class="spinner"></span> Loading roles from Snowflake&hellip;</p></div>
+  <div class="admin-only" style="margin-top:14px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; border-top:1px solid #EDF2F7; padding-top:14px;">
+    <input type="text" id="newRole" placeholder="New role name" style="max-width:200px;">
+    <input type="text" id="newRoleComment" placeholder="Description (optional)" style="max-width:250px;">
+    <button class="btn btn-primary" onclick="createRole()" style="padding:6px 14px;">
+      <span class="material-icons-outlined" style="font-size:14px">add</span> Create Role
+    </button>
+    <span id="rbacStatus"></span>
+  </div>
+</div>
+
+<!-- Role Grants Detail -->
+<div class="card" id="grantsCard" style="display:none;">
+  <h3>
+    <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#8A1F78;">security</span>
+    Grants for: <span id="grantsRoleName" style="color:#D30E8C;"></span>
+  </h3>
+  <div id="grantsTable"></div>
+</div>
+
+<!-- ═══════ Optimization Recommendations ═══════ -->
+<div class="card">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+    <h3 style="margin-bottom:0;">
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#2ECC71;">lightbulb</span>
+      Optimization Recommendations
+    </h3>
+    <button class="btn btn-primary" onclick="getRecommendations()" style="padding:5px 14px; font-size:0.8rem;">
+      <span class="material-icons-outlined" style="font-size:14px">auto_fix_high</span> Analyze
+    </button>
+  </div>
+  <div id="recsContainer"><p style="color:#718096; font-size:0.85rem;">Click Analyze to scan your Snowflake environment for optimization opportunities.</p></div>
+</div>
+
+<style>
+.wh-table { width:100%; border-collapse:collapse; font-size:0.82rem; }
+.wh-table th { text-align:left; padding:8px; border-bottom:2px solid #E2E8F0; background:#F7FAFC; font-size:0.78rem; color:#4A5568; }
+.wh-table td { padding:7px 8px; border-bottom:1px solid #EDF2F7; }
+.wh-table tr:hover { background:#FDF2F8; }
+.state-badge { padding:2px 8px; border-radius:10px; font-size:0.7rem; font-weight:600; text-transform:uppercase; }
+.state-started { background:#C6F6D5; color:#22543D; }
+.state-suspended { background:#FEF3C7; color:#92400E; }
+.state-resizing { background:#F7CDE5; color:#8A1F78; }
+.role-row { cursor:pointer; }
+.role-row:hover { background:#FFF5F5; }
+.bar-cell { background:#D30E8C; border-radius:2px; min-width:2px; transition: height 0.3s; }
+.rec-card { border-left:4px solid; padding:12px 16px; margin-bottom:10px; background:#FAFBFC; border-radius:0 8px 8px 0; }
+.rec-high { border-color:#E74C3C; }
+.rec-warning { border-color:#F39C12; }
+.rec-info { border-color:#D30E8C; }
+.query-text { font-family:monospace; font-size:0.72rem; color:#4A5568; background:#F7FAFC; padding:4px 8px; border-radius:4px; display:block; margin-top:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:600px; }
+</style>
+
+<script>
+const API = '/api';
+const CID = 'default';
+
+document.addEventListener('DOMContentLoaded', () => {
+  refreshCosts();
+  loadRoles();
+});
+
+/* ═══════ Credit Usage ═══════ */
+async function refreshCosts() {
+  const stEl = document.getElementById('creditStatus');
+  stEl.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Querying Snowflake ACCOUNT_USAGE&hellip;</span>';
+  const days = document.getElementById('periodDays').value;
+
+  try {
+    const r = await fetch(`${API}/cost-governance/${CID}/credits?days=${days}`);
+    if (!r.ok) throw new Error('API error');
+    const d = await r.json();
+
+    document.getElementById('totalCredits').textContent = (d.total_credits || 0).toFixed(2);
+    document.getElementById('estCost').textContent = '$' + (d.estimated_cost_usd || 0).toFixed(2);
+    document.getElementById('whCredits').textContent = (d.warehouse_credits || 0).toFixed(2);
+    document.getElementById('storageGB').textContent = (d.storage_gb || 0).toFixed(1);
+    document.getElementById('cloudCredits').textContent = (d.cloud_services_credits || 0).toFixed(4);
+    document.getElementById('storageCost').textContent = '$' + (d.storage_cost_usd || 0).toFixed(2);
+
+    // Color code total credits
+    const tc = document.getElementById('totalCredits');
+    tc.style.color = d.total_credits > 100 ? '#E74C3C' : d.total_credits > 10 ? '#F39C12' : '#D30E8C';
+
+    if (d.warehouses && d.warehouses.length) renderWarehouses(d.warehouses);
+    if (d.daily_usage && d.daily_usage.length) renderDailyChart(d.daily_usage);
+    if (d.top_queries && d.top_queries.length) renderTopQueries(d.top_queries);
+
+    if (d.total_credits === 0 && (!d.warehouses || d.warehouses.length === 0)) {
+      stEl.innerHTML = '<span style="color:#F39C12">&#9888; No credit usage data found. This may be because: (1) No queries have been run, or (2) ACCOUNT_USAGE data has ~45min latency, or (3) Role needs IMPORTED PRIVILEGES on SNOWFLAKE database.</span>';
+    } else {
+      stEl.innerHTML = `<span style="color:#2ECC71">&#10003; Data loaded for last ${days} days</span>`;
+    }
+  } catch (e) {
+    stEl.innerHTML = `<span style="color:#E74C3C">&#10007; ${e.message}</span>`;
+  }
+}
+
+/* ═══════ Daily Chart (simple bar chart) ═══════ */
+function renderDailyChart(data) {
+  const chart = document.getElementById('dailyChart');
+  const labels = document.getElementById('dailyChartLabels');
+  const max = Math.max(...data.map(d => d.credits), 0.001);
+
+  let bars = '';
+  data.forEach(d => {
+    const h = Math.max((d.credits / max) * 150, 2);
+    const tooltip = `${d.date}: ${d.credits.toFixed(4)} credits`;
+    bars += `<div class="bar-cell" style="height:${h}px; flex:1;" title="${tooltip}"></div>`;
+  });
+  chart.innerHTML = bars;
+
+  // Show first, middle, last date
+  if (data.length >= 3) {
+    labels.innerHTML = `<span>${data[0].date}</span><span>${data[Math.floor(data.length/2)].date}</span><span>${data[data.length-1].date}</span>`;
+  } else if (data.length > 0) {
+    labels.innerHTML = `<span>${data[0].date}</span><span>${data[data.length-1].date}</span>`;
+  }
+  document.getElementById('dailyChartCard').style.display = '';
+}
+
+/* ═══════ Warehouse Breakdown ═══════ */
+function renderWarehouses(whs) {
+  let h = '<table class="wh-table"><thead><tr>';
+  h += '<th>Warehouse</th><th>Size</th><th>State</th><th style="text-align:right;">Credits</th>';
+  h += '<th style="text-align:right;">Cost (USD)</th><th>Auto-Suspend</th><th>Type</th>';
+  h += '</tr></thead><tbody>';
+  whs.forEach(w => {
+    const state = (w.state || 'unknown').toLowerCase();
+    const stClass = state === 'started' ? 'state-started' : state === 'suspended' ? 'state-suspended' : 'state-resizing';
+    const autoSusp = w.auto_suspend ? `${w.auto_suspend}s (${Math.round(w.auto_suspend/60)}min)` : 'Disabled';
+    h += `<tr>
+      <td style="font-weight:600;">${w.name || ''}</td>
+      <td>${w.size || '-'}</td>
+      <td><span class="state-badge ${stClass}">${state}</span></td>
+      <td style="text-align:right; font-weight:600;">${(w.credits || 0).toFixed(4)}</td>
+      <td style="text-align:right; color:#D69E2E;">$${(w.cost_usd || 0).toFixed(2)}</td>
+      <td>${autoSusp}</td>
+      <td style="font-size:0.75rem; color:#718096;">${w.type || 'STANDARD'}</td>
+    </tr>`;
+  });
+  h += '</tbody></table>';
+  document.getElementById('whTable').innerHTML = h;
+  document.getElementById('whCard').style.display = '';
+}
+
+/* ═══════ Top Queries ═══════ */
+function renderTopQueries(queries) {
+  let h = '<table class="wh-table"><thead><tr>';
+  h += '<th>User</th><th>Warehouse</th><th style="text-align:right;">Duration</th><th>Query</th><th>Time</th>';
+  h += '</tr></thead><tbody>';
+  queries.forEach(q => {
+    const dur = q.exec_secs >= 60 ? `${Math.round(q.exec_secs/60)}m ${Math.round(q.exec_secs%60)}s` : `${q.exec_secs}s`;
+    h += `<tr>
+      <td style="font-weight:500;">${q.user || ''}</td>
+      <td>${q.warehouse || ''}</td>
+      <td style="text-align:right; font-weight:600; color:${q.exec_secs > 300 ? '#E74C3C' : '#4A5568'};">${dur}</td>
+      <td><span class="query-text" title="${(q.query_text||'').replace(/"/g, '&quot;')}">${q.query_text || ''}</span></td>
+      <td style="font-size:0.75rem; color:#718096;">${q.start_time ? q.start_time.substring(0, 16) : ''}</td>
+    </tr>`;
+  });
+  h += '</tbody></table>';
+  document.getElementById('queriesTable').innerHTML = h;
+  document.getElementById('queriesCard').style.display = '';
+}
+
+/* ═══════ RBAC ═══════ */
+async function loadRoles() {
+  const el = document.getElementById('rbacTable');
+  el.innerHTML = '<p style="color:#D30E8C; font-size:0.85rem;"><span class="spinner"></span> Loading roles from Snowflake&hellip;</p>';
+
+  try {
+    const r = await fetch(`${API}/cost-governance/${CID}/roles`);
+    if (!r.ok) throw new Error('Failed to load roles');
+    const roles = await r.json();
+
+    if (!roles.length) {
+      el.innerHTML = '<p style="color:#F39C12; font-size:0.82rem;">No roles found. Ensure the Snowflake connection is configured in Settings.</p>';
+      return;
+    }
+
+    let h = '<table class="wh-table"><thead><tr>';
+    h += '<th>Role</th><th>Owner</th><th>Users</th><th>Granted Roles</th><th>Comment</th><th>Created</th>';
+    h += '</tr></thead><tbody>';
+    roles.forEach(role => {
+      const isSys = ['ACCOUNTADMIN','SYSADMIN','SECURITYADMIN','USERADMIN','PUBLIC','ORGADMIN'].includes(role.name);
+      h += `<tr class="role-row" onclick="viewGrants('${role.name}')" style="${isSys ? 'background:#F7FAFC;' : ''}">
+        <td style="font-weight:600;">
+          ${isSys ? '<span class="material-icons-outlined" style="font-size:12px; color:#F39C12; vertical-align:middle;">star</span> ' : ''}
+          ${role.name}
+          ${role.is_current === 'Y' ? '<span style="background:#C6F6D5; color:#22543D; padding:1px 6px; border-radius:8px; font-size:0.65rem; margin-left:4px;">CURRENT</span>' : ''}
+        </td>
+        <td style="font-size:0.78rem;">${role.owner || ''}</td>
+        <td style="text-align:center;">${role.assigned_to_users || 0}</td>
+        <td style="text-align:center;">${role.granted_roles || 0}</td>
+        <td style="font-size:0.75rem; color:#718096; max-width:200px; overflow:hidden; text-overflow:ellipsis;">${role.comment || '-'}</td>
+        <td style="font-size:0.75rem; color:#718096;">${role.created_on ? role.created_on.substring(0, 10) : ''}</td>
+      </tr>`;
+    });
+    h += '</tbody></table>';
+    h += `<p style="font-size:0.75rem; color:#A0AEC0; margin-top:8px;">${roles.length} roles found. Click a role to view its grants.</p>`;
+    el.innerHTML = h;
+  } catch (e) {
+    el.innerHTML = `<p style="color:#E74C3C; font-size:0.82rem;">&#10007; ${e.message}</p>`;
+  }
+}
+
+async function viewGrants(roleName) {
+  const card = document.getElementById('grantsCard');
+  const el = document.getElementById('grantsTable');
+  document.getElementById('grantsRoleName').textContent = roleName;
+  card.style.display = '';
+  el.innerHTML = '<p style="color:#D30E8C; font-size:0.82rem;"><span class="spinner"></span> Loading grants&hellip;</p>';
+
+  try {
+    const r = await fetch(`${API}/cost-governance/${CID}/roles/${roleName}/grants`);
+    if (!r.ok) throw new Error('Failed');
+    const grants = await r.json();
+
+    if (!grants.length) {
+      el.innerHTML = '<p style="color:#718096; font-size:0.82rem;">No grants found for this role.</p>';
+      return;
+    }
+
+    let h = '<table class="wh-table"><thead><tr>';
+    h += '<th>Privilege</th><th>Granted On</th><th>Object</th><th>Granted By</th>';
+    h += '</tr></thead><tbody>';
+    grants.forEach(g => {
+      h += `<tr>
+        <td style="font-weight:600; color:#8A1F78;">${g.privilege || ''}</td>
+        <td>${g.granted_on || ''}</td>
+        <td style="font-size:0.78rem; font-family:monospace;">${g.name || ''}</td>
+        <td style="font-size:0.78rem; color:#718096;">${g.granted_by || ''}</td>
+      </tr>`;
+    });
+    h += '</tbody></table>';
+    el.innerHTML = h;
+    card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch (e) {
+    el.innerHTML = `<p style="color:#E74C3C; font-size:0.82rem;">&#10007; ${e.message}</p>`;
+  }
+}
+
+async function createRole() {
+  const name = document.getElementById('newRole').value.trim();
+  const comment = document.getElementById('newRoleComment').value.trim();
+  const el = document.getElementById('rbacStatus');
+  if (!name) { el.innerHTML = '<span style="color:#E74C3C">Role name required.</span>'; return; }
+
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Creating role&hellip;</span>';
+  try {
+    const r = await fetch(`${API}/cost-governance/${CID}/roles`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role_name: name, comment: comment })
+    });
+    if (!r.ok) { const e = await r.json().catch(()=>({})); throw new Error(e.detail || 'Failed'); }
+    el.innerHTML = `<span style="color:#2ECC71">&#10003; Role <strong>${name}</strong> created</span>`;
+    document.getElementById('newRole').value = '';
+    document.getElementById('newRoleComment').value = '';
+    loadRoles();
+  } catch (e) {
+    el.innerHTML = `<span style="color:#E74C3C">&#10007; ${e.message}</span>`;
+  }
+}
+
+/* ═══════ Optimization ═══════ */
+async function getRecommendations() {
+  const el = document.getElementById('recsContainer');
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Analyzing Snowflake usage patterns&hellip;</span>';
+
+  try {
+    const r = await fetch(`${API}/cost-governance/${CID}/optimize`, { method: 'POST' });
+    if (!r.ok) throw new Error('API error');
+    const recs = await r.json();
+
+    if (!recs.length) {
+      el.innerHTML = '<p style="color:#2ECC71; font-size:0.85rem;">&#10003; No optimization issues found. Your configuration looks good!</p>';
+      return;
+    }
+
+    let h = '';
+    let totalSavings = 0;
+    recs.forEach(rec => {
+      const sev = (rec.severity || 'info').toLowerCase();
+      const sevClass = sev === 'high' ? 'rec-high' : sev === 'warning' ? 'rec-warning' : 'rec-info';
+      const sevLabel = sev === 'high' ? '🔴 HIGH' : sev === 'warning' ? '🟡 WARNING' : '🔵 INFO';
+      totalSavings += (rec.estimated_savings || 0);
+
+      h += `<div class="rec-card ${sevClass}">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <div style="font-weight:600; font-size:0.88rem;">${rec.title || ''}</div>
+          <span style="font-size:0.72rem; font-weight:600; color:#718096;">${sevLabel}</span>
+        </div>
+        <div style="color:#4A5568; font-size:0.82rem; margin-top:6px;">${rec.description || ''}</div>
+        ${rec.recommendation ? `<div style="margin-top:6px;"><code style="font-size:0.75rem; background:#EDF2F7; padding:3px 8px; border-radius:4px; color:#8A1F78;">${rec.recommendation}</code></div>` : ''}
+        ${rec.estimated_savings ? `<div style="color:#2ECC71; font-size:0.78rem; margin-top:4px; font-weight:600;">💰 Potential savings: $${rec.estimated_savings}/month</div>` : ''}
+      </div>`;
+    });
+
+    if (totalSavings > 0) {
+      h = `<div style="background:#F0FFF4; border:1px solid #C6F6D5; border-radius:8px; padding:12px 16px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:center;">
+        <span style="font-size:0.88rem; font-weight:600; color:#22543D;">Total Potential Savings</span>
+        <span style="font-size:1.4rem; font-weight:700; color:#2ECC71;">$${totalSavings.toFixed(2)}/mo</span>
+      </div>` + h;
+    }
+
+    el.innerHTML = h;
+  } catch (e) {
+    el.innerHTML = `<p style="color:#E74C3C; font-size:0.85rem;">&#10007; ${e.message}</p>`;
+  }
+}
+</script>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,707 @@
+{% extends "layout.html" %}
+
+{% block content %}
+{% set indicator = path_ctx.indicator if path_ctx else None %}
+{% set is_fabric_path = path_ctx and path_ctx.destination_type == 'fabric' %}
+
+<!-- ═══════ Hero ═══════ -->
+<section class="db-hero">
+  <div class="db-hero-top">
+    <div>
+      <div class="db-eyebrow"><span class="material-icons-outlined">auto_awesome</span> AI-assisted migration</div>
+      <h1 class="db-title">Migration Command Center</h1>
+      <p class="db-subtitle">
+        {% if indicator %}Live overview of your <strong>{{ indicator.source_label }}</strong> → <strong>{{ indicator.dest_label }}</strong> pipeline
+        {% else %}Live overview of your migration pipeline{% endif %}
+      </p>
+    </div>
+    <div class="db-hero-actions">
+      <div class="db-live" id="liveBadge"><span class="db-dot"></span><span id="liveText">Connecting…</span></div>
+      <button class="db-refresh" id="refreshBtn" onclick="loadDashboard(true)" title="Refresh now">
+        <span class="material-icons-outlined">refresh</span><span id="updatedAt">Refresh</span>
+      </button>
+    </div>
+  </div>
+  <div class="db-hero-stats">
+    <div class="db-hstat"><div class="db-hstat-val sk" id="hRows">—</div><div class="db-hstat-lbl">Rows migrated</div></div>
+    <div class="db-hstat"><div class="db-hstat-val sk" id="hSuccess">—</div><div class="db-hstat-lbl">Run success rate</div></div>
+    <div class="db-hstat"><div class="db-hstat-val sk" id="hTables">—</div><div class="db-hstat-lbl">Table loads</div></div>
+    <div class="db-hstat"><div class="db-hstat-val sk" id="hValid">—</div><div class="db-hstat-lbl">Validation pass rate</div></div>
+    <div class="db-hstat"><div class="db-hstat-val sk" id="hLast">—</div><div class="db-hstat-lbl">Last run</div></div>
+  </div>
+</section>
+
+<!-- ═══════ Pipeline journey ═══════ -->
+<section class="db-card db-journey">
+  <div class="db-card-head">
+    <span class="material-icons-outlined db-ic">route</span>
+    <h3>Pipeline Journey</h3>
+    <span class="db-pill" id="journeyPill">—</span>
+  </div>
+  <div class="db-steps" id="pipelineTrack">
+    <div class="db-steps-line"><div class="db-steps-fill" id="journeyFill"></div></div>
+  </div>
+</section>
+
+<!-- ═══════ KPI cards ═══════ -->
+<section class="db-kpis">
+  <a class="db-kpi" href="/settings" id="kpiSource">
+    <div class="db-kpi-ic" style="--c:#4F93D9;"><span class="material-icons-outlined">input</span></div>
+    <div class="db-kpi-body">
+      <div class="db-kpi-lbl">Source · <span id="srcLabel">{{ indicator.source_label if indicator else 'Source' }}</span></div>
+      <div class="db-kpi-val sk" id="srcState">—</div>
+      <div class="db-kpi-sub" id="srcDetail">&nbsp;</div>
+    </div>
+  </a>
+  <a class="db-kpi" href="/settings" id="kpiDest">
+    <div class="db-kpi-ic" style="--c:#D30E8C;"><span class="material-icons-outlined">{{ 'hub' if is_fabric_path else 'ac_unit' }}</span></div>
+    <div class="db-kpi-body">
+      <div class="db-kpi-lbl">Destination · <span id="dstLabel">{{ indicator.dest_label if indicator else 'Destination' }}</span></div>
+      <div class="db-kpi-val sk" id="dstState">—</div>
+      <div class="db-kpi-sub" id="dstDetail">&nbsp;</div>
+    </div>
+  </a>
+  <a class="db-kpi" href="/job-configuration">
+    <div class="db-kpi-ic" style="--c:#582873;"><span class="material-icons-outlined">tune</span></div>
+    <div class="db-kpi-body">
+      <div class="db-kpi-lbl">Table jobs</div>
+      <div class="db-kpi-val sk" id="jobsVal">—</div>
+      <div class="db-kpi-sub" id="jobsSub">&nbsp;</div>
+    </div>
+  </a>
+  <a class="db-kpi" href="/scheduler">
+    <div class="db-kpi-ic" style="--c:#ED1944;"><span class="material-icons-outlined">event_repeat</span></div>
+    <div class="db-kpi-body">
+      <div class="db-kpi-lbl">Schedules</div>
+      <div class="db-kpi-val sk" id="schedVal">—</div>
+      <div class="db-kpi-sub" id="schedSub">&nbsp;</div>
+    </div>
+  </a>
+</section>
+
+<!-- ═══════ Main grid ═══════ -->
+<section class="db-main">
+  <div class="db-col">
+    <!-- Run activity -->
+    <div class="db-card">
+      <div class="db-card-head">
+        <span class="material-icons-outlined db-ic">bar_chart</span>
+        <h3>Run Activity</h3>
+        <span class="db-legend"><i style="background:#2FB67C"></i>Success <i style="background:#F2A93B"></i>Partial <i style="background:#E5484D"></i>Failed <i class="db-leg-line"></i>Duration</span>
+      </div>
+      <div class="db-chart" id="runChart"><div class="db-empty">Loading run history…</div></div>
+    </div>
+
+    <!-- Recent runs -->
+    <div class="db-card">
+      <div class="db-card-head">
+        <span class="material-icons-outlined db-ic">history</span>
+        <h3>Recent Runs</h3>
+        <a href="/monitoring" class="db-link">Monitoring <span class="material-icons-outlined">arrow_forward</span></a>
+      </div>
+      <div class="db-table-wrap">
+        <table class="db-table">
+          <thead><tr><th>Run</th><th>Status</th><th>Started</th><th class="r">Tables</th><th class="r">Rows</th><th class="r">Duration</th></tr></thead>
+          <tbody id="runsBody"><tr><td colspan="6" class="db-empty">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Top tables -->
+    <div class="db-card">
+      <div class="db-card-head">
+        <span class="material-icons-outlined db-ic">leaderboard</span>
+        <h3>Top Tables by Rows</h3>
+        <a href="/reports" class="db-link">Reports <span class="material-icons-outlined">arrow_forward</span></a>
+      </div>
+      <div id="topTables"><div class="db-empty">Loading…</div></div>
+    </div>
+
+    <!-- Validation -->
+    <div class="db-card">
+      <div class="db-card-head">
+        <span class="material-icons-outlined db-ic">verified</span>
+        <h3>Data Validation</h3>
+        <a href="/validation" class="db-link">Validate <span class="material-icons-outlined">arrow_forward</span></a>
+      </div>
+      <div id="validationBody"><div class="db-empty">Loading…</div></div>
+    </div>
+  </div>
+
+  <div class="db-col">
+    <!-- AI insights -->
+    <div class="db-card db-ai">
+      <div class="db-card-head">
+        <span class="material-icons-outlined db-ic db-ic-ai">auto_awesome</span>
+        <h3>AI Insights</h3>
+        <span class="ai-badge">AI</span>
+      </div>
+      <ul class="db-insights" id="insights"><li class="db-empty">Analysing your pipeline…</li></ul>
+      <button class="db-ask" onclick="askAssistant()">
+        <span class="material-icons-outlined">forum</span> Ask the assistant about this pipeline
+      </button>
+    </div>
+
+    <!-- Migration progress -->
+    <div class="db-card">
+      <div class="db-card-head">
+        <span class="material-icons-outlined db-ic">sync_alt</span>
+        <h3>Migration Progress</h3>
+        <a href="/data-migration" class="db-link">Open <span class="material-icons-outlined">arrow_forward</span></a>
+      </div>
+      <div class="db-progress">
+        <div class="db-ring" id="successRing" style="--p:0;">
+          <div class="db-ring-in"><strong id="ringPct">—</strong><small>success</small></div>
+        </div>
+        <div class="db-mini-grid">
+          <div><strong id="migTotal">0</strong><span>Total runs</span></div>
+          <div><strong id="migDone" style="color:#2FB67C">0</strong><span>Completed</span></div>
+          <div><strong id="migFailed" style="color:#E5484D">0</strong><span>Failed</span></div>
+          <div><strong id="migRunning" style="color:#D30E8C">0</strong><span>Running</span></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Medallion layers -->
+    <div class="db-card">
+      <div class="db-card-head">
+        <span class="material-icons-outlined db-ic">layers</span>
+        <h3>Medallion Layers</h3>
+      </div>
+      <div class="db-layers" id="layers"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════ Bottom row ═══════ -->
+<section class="db-bottom">
+  <div class="db-card">
+    <div class="db-card-head">
+      <span class="material-icons-outlined db-ic">analytics</span>
+      <h3>Assessment Readiness</h3>
+      <a href="/assessment" class="db-link">Details <span class="material-icons-outlined">arrow_forward</span></a>
+    </div>
+    <div class="db-assess" id="assessBody"><div class="db-empty">Loading…</div></div>
+  </div>
+  <div class="db-card">
+    <div class="db-card-head">
+      <span class="material-icons-outlined db-ic">bolt</span>
+      <h3>Quick Actions</h3>
+    </div>
+    <div class="db-actions">
+      <a href="/settings" class="db-action"><span class="material-icons-outlined">settings</span>Configure</a>
+      <a href="/assessment" class="db-action write-action"><span class="material-icons-outlined">analytics</span>Run assessment</a>
+      <a href="/job-configuration" class="db-action write-action"><span class="material-icons-outlined">tune</span>Configure jobs</a>
+      <a href="/data-migration" class="db-action write-action"><span class="material-icons-outlined">rocket_launch</span>Start migration</a>
+      <a href="/validation" class="db-action write-action"><span class="material-icons-outlined">fact_check</span>Validate data</a>
+      <a href="/reports" class="db-action"><span class="material-icons-outlined">summarize</span>View reports</a>
+    </div>
+  </div>
+</section>
+
+<style>
+/* ═══ Hero ═══ */
+.db-hero {
+  position: relative; overflow: hidden; border-radius: 18px; padding: 26px 30px 22px; margin-bottom: 18px; color: #fff;
+  background:
+    radial-gradient(900px 300px at 100% 0%, rgba(237,25,68,0.35), transparent 60%),
+    radial-gradient(700px 300px at 0% 100%, rgba(79,147,217,0.30), transparent 60%),
+    linear-gradient(120deg, #2A1838 0%, #582873 45%, #B01C87 80%, #D30E8C 100%);
+  box-shadow: 0 18px 40px -18px rgba(88,40,115,0.55);
+}
+.db-hero::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .18;
+  background-image: linear-gradient(rgba(255,255,255,.08) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.08) 1px, transparent 1px);
+  background-size: 28px 28px; mask-image: linear-gradient(90deg, transparent, #000 60%);
+}
+.db-hero-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; position: relative; z-index: 1; flex-wrap: wrap; }
+.db-eyebrow { display: inline-flex; align-items: center; gap: 6px; font-size: .7rem; font-weight: 700; letter-spacing: .8px; text-transform: uppercase;
+  background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.22); padding: 4px 10px; border-radius: 20px; }
+.db-eyebrow .material-icons-outlined { font-size: 14px; }
+.db-title { font-size: 1.75rem; font-weight: 800; letter-spacing: -.5px; margin: 10px 0 4px; color: #fff; }
+.db-subtitle { color: rgba(255,255,255,.78); font-size: .9rem; margin: 0; }
+.db-subtitle strong { color: #fff; }
+.db-hero-actions { display: flex; align-items: center; gap: 10px; }
+.db-live, .db-refresh {
+  display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 20px; font-size: .8rem; font-weight: 600;
+  background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.25); color: #fff; backdrop-filter: blur(8px);
+}
+.db-refresh { cursor: pointer; font-family: inherit; transition: background .2s; }
+.db-refresh:hover { background: rgba(255,255,255,.24); }
+.db-refresh .material-icons-outlined { font-size: 17px; }
+.db-refresh.spin .material-icons-outlined { animation: dbSpin 0.9s linear infinite; }
+@keyframes dbSpin { to { transform: rotate(360deg); } }
+.db-dot { width: 8px; height: 8px; border-radius: 50%; background: #F2A93B; box-shadow: 0 0 0 0 rgba(47,182,124,.6); }
+.db-live.ok .db-dot { background: #2FB67C; animation: dbPulse 1.6s infinite; }
+.db-live.bad .db-dot { background: #E5484D; }
+@keyframes dbPulse { 0% { box-shadow: 0 0 0 0 rgba(47,182,124,.6); } 70% { box-shadow: 0 0 0 8px rgba(47,182,124,0); } 100% { box-shadow: 0 0 0 0 rgba(47,182,124,0); } }
+.db-hero-stats { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 12px; margin-top: 20px; }
+.db-hstat { background: rgba(255,255,255,.10); border: 1px solid rgba(255,255,255,.18); border-radius: 14px; padding: 12px 14px; backdrop-filter: blur(6px); min-width: 0; }
+.db-hstat-val { font-size: 1.35rem; font-weight: 800; letter-spacing: -.3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-hstat-lbl { font-size: .72rem; color: rgba(255,255,255,.75); margin-top: 2px; }
+
+/* ═══ Cards ═══ */
+.db-card { background: var(--surface, #fff); border: 1px solid var(--border, #ECE6F1); border-radius: 16px; padding: 18px 20px; box-shadow: var(--shadow-sm); min-width: 0; }
+.db-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+.db-card-head h3 { font-size: .95rem; font-weight: 700; margin: 0; flex: 1; color: var(--text, #1F1630); }
+.db-ic { width: 30px; height: 30px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; font-size: 18px !important;
+  color: var(--primary, #D30E8C); background: rgba(211,14,140,.09); }
+.db-ic-ai { color: #fff; background: var(--ai-gradient, linear-gradient(135deg,#ED1944,#D30E8C,#582873)); }
+.db-link { display: inline-flex; align-items: center; gap: 2px; font-size: .78rem; font-weight: 600; color: var(--primary, #D30E8C); text-decoration: none; white-space: nowrap; }
+.db-link .material-icons-outlined { font-size: 15px; transition: transform .2s; }
+.db-link:hover .material-icons-outlined { transform: translateX(3px); }
+.db-pill { font-size: .72rem; font-weight: 700; color: var(--ins-purple, #582873); background: #F0EAF6; padding: 3px 10px; border-radius: 20px; }
+.db-empty { color: #94A3B8; font-size: .84rem; padding: 10px 0; text-align: center; }
+.sk { color: transparent !important; background: linear-gradient(90deg, rgba(150,130,170,.14), rgba(150,130,170,.28), rgba(150,130,170,.14));
+  background-size: 200% 100%; animation: dbShimmer 1.2s infinite; border-radius: 6px; min-width: 60px; display: inline-block; }
+.db-hero .sk { background: linear-gradient(90deg, rgba(255,255,255,.10), rgba(255,255,255,.25), rgba(255,255,255,.10)); background-size: 200% 100%; }
+@keyframes dbShimmer { to { background-position: -200% 0; } }
+
+/* ═══ Journey ═══ */
+.db-journey { margin-bottom: 18px; }
+.db-steps { position: relative; display: flex; justify-content: space-between; padding: 4px 8px 0; }
+.db-steps-line { position: absolute; top: 22px; left: 8%; right: 8%; height: 4px; border-radius: 4px; background: #EEE8F3; z-index: 0; }
+.db-steps-fill { height: 100%; width: 0; border-radius: 4px; background: var(--brand-gradient, linear-gradient(90deg,#ED1944,#D30E8C,#582873)); transition: width 1s ease; }
+.db-step { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: column; align-items: center; text-decoration: none; min-width: 0; }
+.db-step-dot { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #fff;
+  border: 2px solid #E4DCEB; color: #A59BB2; transition: transform .2s, box-shadow .2s; }
+.db-step-dot .material-icons-outlined { font-size: 19px; }
+.db-step:hover .db-step-dot { transform: translateY(-2px) scale(1.06); box-shadow: 0 8px 18px rgba(211,14,140,.22); }
+.db-step.done .db-step-dot { background: var(--brand-gradient, #D30E8C); border-color: transparent; color: #fff; box-shadow: 0 6px 16px rgba(211,14,140,.28); }
+.db-step.running .db-step-dot { border-color: #D30E8C; color: #D30E8C; animation: dbPulse 1.6s infinite; }
+.db-step-name { font-size: .76rem; font-weight: 700; color: #6B6178; margin-top: 8px; text-align: center; }
+.db-step-state { font-size: .66rem; color: #A59BB2; margin-top: 1px; }
+.db-step.done .db-step-name { color: var(--text, #1F1630); }
+.db-step.done .db-step-state { color: #2FB67C; }
+.db-step.pending .db-step-state { color: #B98A00; }
+
+/* ═══ KPIs ═══ */
+.db-kpis { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 14px; margin-bottom: 18px; }
+.db-kpi { display: flex; gap: 12px; align-items: center; padding: 16px; border-radius: 16px; background: var(--surface, #fff);
+  border: 1px solid var(--border, #ECE6F1); box-shadow: var(--shadow-sm); text-decoration: none; color: inherit; min-width: 0;
+  transition: transform .2s, box-shadow .2s, border-color .2s; }
+.db-kpi:hover { transform: translateY(-2px); box-shadow: 0 12px 26px -12px rgba(88,40,115,.35); border-color: rgba(211,14,140,.35); }
+.db-kpi-ic { flex-shrink: 0; width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center;
+  color: var(--c); background: color-mix(in srgb, var(--c) 12%, transparent); }
+.db-kpi-body { min-width: 0; flex: 1; }
+.db-kpi-lbl { font-size: .72rem; color: #7A7088; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.db-kpi-val { font-size: 1.15rem; font-weight: 800; color: var(--text, #1F1630); margin-top: 2px; display: flex; align-items: center; gap: 6px; }
+.db-kpi-val .material-icons-outlined { font-size: 18px; }
+.db-kpi-sub { font-size: .72rem; color: #94A3B8; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.st-ok { color: #2FB67C !important; } .st-warn { color: #D08A00 !important; } .st-bad { color: #E5484D !important; }
+
+/* ═══ Main grid ═══ */
+.db-main { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 18px; margin-bottom: 18px; align-items: stretch; }
+.db-col { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.db-col > .db-card:last-child { flex: 1; }   /* columns end level */
+.db-bottom { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr); gap: 18px; }
+
+/* Chart */
+.db-legend { display: inline-flex; align-items: center; gap: 6px; font-size: .7rem; color: #7A7088; }
+.db-legend i { width: 9px; height: 9px; border-radius: 3px; display: inline-block; margin-left: 6px; }
+.db-legend i.db-leg-line { width: 16px; height: 0; border-radius: 0; border-top: 2px dashed #B01C87; }
+.db-chart { height: 200px; }
+.db-chart svg { width: 100%; height: 100%; overflow: visible; }
+.db-chart .bar { transition: opacity .15s; cursor: default; }
+.db-chart .bar:hover { opacity: .8; }
+.db-chart text { font-size: 10px; fill: #94A3B8; font-family: inherit; }
+
+/* Table */
+.db-table-wrap { overflow-x: auto; }
+.db-table { width: 100%; border-collapse: collapse; font-size: .82rem; }
+.db-table th { text-align: left; font-size: .7rem; text-transform: uppercase; letter-spacing: .5px; color: #94A3B8; font-weight: 700; padding: 0 10px 8px; border-bottom: 1px solid #F0EBF4; }
+.db-table td { padding: 10px; border-bottom: 1px solid #F6F2F9; color: #3E3548; white-space: nowrap; }
+.db-table tr:last-child td { border-bottom: none; }
+.db-table tbody tr:hover td { background: #FCF8FD; }
+.db-table .r { text-align: right; }
+.db-table code { font-size: .74rem; color: #582873; background: #F5F0F9; padding: 2px 6px; border-radius: 6px; }
+.chip { display: inline-flex; align-items: center; gap: 4px; font-size: .7rem; font-weight: 700; padding: 3px 9px; border-radius: 20px; }
+.chip.ok { background: #E7F7EF; color: #1F8A5B; } .chip.warn { background: #FFF4E0; color: #A86A00; }
+.chip.bad { background: #FDECEC; color: #C2343A; } .chip.run { background: #FCE8F3; color: #B01C87; }
+
+/* Top tables */
+.db-bars { display: flex; flex-direction: column; gap: 10px; }
+.db-bar-row { display: grid; grid-template-columns: minmax(120px, 200px) 1fr 70px; gap: 12px; align-items: center; font-size: .8rem; }
+.db-bar-name { font-weight: 600; color: #3E3548; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.db-bar-name small { display: block; font-weight: 500; color: #A59BB2; font-size: .68rem; }
+.db-bar-track { height: 10px; border-radius: 10px; background: #F3EEF7; overflow: hidden; }
+.db-bar-fill { height: 100%; border-radius: 10px; background: var(--brand-gradient, linear-gradient(90deg,#ED1944,#D30E8C,#582873)); width: 0; transition: width 1s ease; }
+.db-bar-val { text-align: right; font-weight: 700; color: #1F1630; }
+
+/* AI insights */
+.db-ai { background: linear-gradient(160deg, #FFFFFF 0%, #FDF5FA 100%); border-color: rgba(211,14,140,.22); position: relative; overflow: hidden; }
+.db-ai::before { content: ''; position: absolute; width: 220px; height: 220px; right: -90px; top: -110px; border-radius: 50%;
+  background: radial-gradient(circle, rgba(237,25,68,.16), transparent 70%); pointer-events: none; }
+.db-insights { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; position: relative; }
+.db-insights li.ins { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 12px; background: #fff; border: 1px solid #F1E8F3; font-size: .82rem; color: #3E3548; line-height: 1.4; }
+.db-insights li.ins .material-icons-outlined { font-size: 18px; margin-top: 1px; }
+.db-insights li.ins a { color: var(--primary, #D30E8C); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.ins.good .material-icons-outlined { color: #2FB67C; } .ins.warn .material-icons-outlined { color: #D08A00; }
+.ins.bad .material-icons-outlined { color: #E5484D; } .ins.info .material-icons-outlined { color: #4F93D9; }
+.db-ask { width: 100%; display: inline-flex; justify-content: center; align-items: center; gap: 8px; border: none; cursor: pointer;
+  font-family: inherit; font-size: .82rem; font-weight: 700; color: #fff; padding: 10px 14px; border-radius: 12px;
+  background: var(--ai-gradient, linear-gradient(135deg,#ED1944,#D30E8C,#582873)); box-shadow: 0 8px 20px -8px rgba(211,14,140,.6); transition: transform .2s; position: relative; }
+.db-ask:hover { transform: translateY(-1px); }
+.db-ask .material-icons-outlined { font-size: 18px; }
+
+/* Progress ring */
+.db-progress { display: flex; gap: 18px; align-items: center; }
+.db-ring { --p: 0; flex-shrink: 0; width: 112px; height: 112px; border-radius: 50%;
+  background: conic-gradient(#D30E8C calc(var(--p) * 1%), #F0EAF5 0); display: flex; align-items: center; justify-content: center; transition: --p 1s; }
+.db-ring-in { width: 86px; height: 86px; border-radius: 50%; background: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+.db-ring-in strong { font-size: 1.4rem; font-weight: 800; color: #1F1630; line-height: 1; }
+.db-ring-in small { font-size: .66rem; color: #94A3B8; margin-top: 3px; }
+.db-mini-grid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.db-mini-grid div { background: #FAF7FC; border: 1px solid #F1EBF5; border-radius: 12px; padding: 10px 12px; }
+.db-mini-grid strong { display: block; font-size: 1.25rem; font-weight: 800; color: #1F1630; }
+.db-mini-grid span { font-size: .7rem; color: #7A7088; }
+
+/* Layers */
+.db-layers { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 10px; }
+.db-layer { border-radius: 12px; padding: 12px; border: 1px solid #F1EBF5; background: #FCFAFD; position: relative; overflow: hidden; }
+.db-layer::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--lc); }
+.db-layer-name { font-size: .7rem; font-weight: 800; letter-spacing: .6px; text-transform: uppercase; color: var(--lc); }
+.db-layer strong { display: block; font-size: 1.1rem; font-weight: 800; color: #1F1630; margin-top: 4px; }
+.db-layer span { font-size: .7rem; color: #7A7088; }
+.db-layer.off { opacity: .55; }
+
+/* Validation */
+.db-val { display: flex; gap: 16px; align-items: center; }
+.db-val-stats { flex: 1; display: grid; gap: 8px; font-size: .82rem; color: #4A4058; }
+.db-val-stats div { display: flex; justify-content: space-between; border-bottom: 1px dashed #EFE8F3; padding-bottom: 6px; }
+.db-val-stats div:last-child { border-bottom: none; }
+
+/* Assessment */
+.db-assess { display: grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 10px; }
+.db-assess div { background: #FAF7FC; border: 1px solid #F1EBF5; border-radius: 12px; padding: 12px; text-align: center; }
+.db-assess strong { display: block; font-size: 1.2rem; font-weight: 800; color: #1F1630; }
+.db-assess span { font-size: .7rem; color: #7A7088; }
+.db-assess-cta { grid-column: 1 / -1; display: flex !important; align-items: center; justify-content: space-between; gap: 12px; text-align: left !important;
+  background: linear-gradient(90deg, #FDF2F8, #F5EFFA) !important; border-color: rgba(211,14,140,.18) !important; font-size: .82rem; color: #4A4058; }
+
+/* Quick actions */
+.db-actions { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 10px; }
+.db-action { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 14px 8px; border-radius: 12px; text-decoration: none;
+  font-size: .78rem; font-weight: 700; color: #4A4058; background: #FAF7FC; border: 1px solid #F1EBF5; transition: all .2s; text-align: center; }
+.db-action .material-icons-outlined { font-size: 22px; color: var(--primary, #D30E8C); }
+.db-action:hover { background: #fff; border-color: rgba(211,14,140,.4); color: #B01C87; transform: translateY(-2px); box-shadow: 0 10px 20px -12px rgba(211,14,140,.5); }
+
+/* ═══ Responsive ═══ */
+@media (max-width: 1400px) { .db-hero-stats { grid-template-columns: repeat(3, minmax(0,1fr)); } .db-hstat:nth-child(n+4) { display: none; } }
+@media (max-width: 1200px) {
+  .db-main, .db-bottom { grid-template-columns: minmax(0,1fr); }
+  .db-kpis { grid-template-columns: repeat(2, minmax(0,1fr)); }
+}
+@media (max-width: 760px) {
+  .db-kpis, .db-hero-stats { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  .db-assess { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .db-actions { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .db-step-state { display: none; }
+  .db-bar-row { grid-template-columns: 110px 1fr 56px; }
+}
+</style>
+
+<script>
+const API = '/api';
+const CID = 'default';
+let _dash = null, _timer = null;
+
+document.addEventListener('DOMContentLoaded', () => {
+  loadDashboard();
+  // Gentle auto-refresh while the tab is visible (server caches LH_Control reads).
+  _timer = setInterval(() => { if (!document.hidden) loadDashboard(); }, 60000);
+});
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function fmtNum(n) {
+  n = Number(n) || 0;
+  if (n >= 1e9) return (n / 1e9).toFixed(1).replace(/\.0$/, '') + 'B';
+  if (n >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, '') + 'M';
+  if (n >= 1e4) return (n / 1e3).toFixed(1).replace(/\.0$/, '') + 'K';
+  return n.toLocaleString();
+}
+function fmtDur(s) {
+  s = Number(s) || 0;
+  if (s < 60) return s.toFixed(0) + 's';
+  if (s < 3600) return Math.floor(s / 60) + 'm ' + Math.round(s % 60) + 's';
+  return Math.floor(s / 3600) + 'h ' + Math.round((s % 3600) / 60) + 'm';
+}
+function ago(iso) {
+  if (!iso) return '—';
+  const t = new Date(iso).getTime();
+  if (isNaN(t)) return '—';
+  const s = Math.max(0, (Date.now() - t) / 1000);
+  if (s < 60) return 'just now';
+  if (s < 3600) return Math.floor(s / 60) + 'm ago';
+  if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+  const d = Math.floor(s / 86400);
+  return d < 60 ? d + 'd ago' : new Date(t).toLocaleDateString();
+}
+function fmtDate(iso) {
+  const t = new Date(iso);
+  return isNaN(t) ? '—' : t.toLocaleString([], { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+function statusChip(st) {
+  const s = String(st || '').toUpperCase();
+  if (s === 'SUCCESS' || s === 'COMPLETED') return '<span class="chip ok">Success</span>';
+  if (s === 'RUNNING') return '<span class="chip run">Running</span>';
+  if (s.includes('PARTIAL')) return '<span class="chip warn">Partial</span>';
+  if (s === 'FAILED') return '<span class="chip bad">Failed</span>';
+  return `<span class="chip">${esc(st || '—')}</span>`;
+}
+function setVal(id, html, cls) {
+  const el = $(id); if (!el) return;
+  el.classList.remove('sk', 'st-ok', 'st-warn', 'st-bad');
+  if (cls) el.classList.add(cls);
+  el.innerHTML = html;
+}
+
+async function loadDashboard(manual) {
+  const btn = $('refreshBtn');
+  btn.classList.add('spin');
+  try {
+    const r = await fetch(`${API}/dashboard/${CID}/summary`);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    _dash = await r.json();
+    renderDashboard(_dash);
+    $('updatedAt').textContent = 'Updated ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  } catch (e) {
+    const lb = $('liveBadge'); lb.classList.remove('ok'); lb.classList.add('bad');
+    $('liveText').textContent = 'Offline';
+    console.error(e);
+  } finally {
+    btn.classList.remove('spin');
+  }
+}
+
+function renderDashboard(d) {
+  const fm = (d.is_fabric && d.fabric_metrics && !d.fabric_metrics.error) ? d.fabric_metrics : null;
+  const jr = fm ? (fm.job_runs || {}) : {};
+  const vl = fm ? (fm.validation || {}) : {};
+  const m = d.migration || {};
+  const c = d.connections || {};
+
+  // Live badge
+  const lb = $('liveBadge');
+  lb.classList.remove('ok', 'bad');
+  lb.classList.add(d.platform_ready ? 'ok' : 'bad');
+  $('liveText').textContent = d.platform_ready ? 'Connected' : 'Not connected';
+
+  // Hero stats
+  const total = m.total_runs || 0;
+  const successRate = total ? Math.round(100 * (m.completed || 0) / total) : null;
+  const valRate = vl.total ? Math.round(100 * (vl.pass || 0) / vl.total) : null;
+  setVal('hRows', fmtNum(m.rows_migrated || 0));
+  setVal('hSuccess', successRate === null ? '—' : successRate + '%');
+  setVal('hTables', fmtNum(jr.total_tables_processed || 0));
+  setVal('hValid', valRate === null ? '—' : valRate + '%');
+  setVal('hLast', jr.last_run ? ago(jr.last_run.started_at) : '—');
+
+  renderPipeline(d.stages || []);
+
+  // Connections
+  const src = c.source || {}, dst = c.destination || {};
+  $('srcLabel').textContent = src.label || 'Source';
+  $('dstLabel').textContent = dst.label || 'Destination';
+  setVal('srcState', src.configured ? '<span class="material-icons-outlined">check_circle</span>Configured'
+                                    : '<span class="material-icons-outlined">error_outline</span>Not configured',
+         src.configured ? 'st-ok' : 'st-warn');
+  $('srcDetail').textContent = src.configured ? src.detail : 'Set the source connection in Settings';
+  const dstOk = dst.reachable ?? dst.configured;
+  setVal('dstState', dstOk ? '<span class="material-icons-outlined">check_circle</span>Connected'
+                           : (dst.configured ? '<span class="material-icons-outlined">sync_problem</span>Unreachable'
+                                             : '<span class="material-icons-outlined">error_outline</span>Not configured'),
+         dstOk ? 'st-ok' : (dst.configured ? 'st-bad' : 'st-warn'));
+  $('dstDetail').textContent = dst.detail || '';
+
+  // Jobs + schedules
+  const jc = fm ? (fm.job_config || {}) : null;
+  if (jc) {
+    setVal('jobsVal', `${jc.enabled || 0}<span style="font-size:.8rem;color:#94A3B8;font-weight:600;">/ ${jc.total || 0} enabled</span>`);
+    const lt = Object.entries(jc.load_types || {}).map(([k, v]) => `${v} ${k}`).join(' · ');
+    $('jobsSub').textContent = lt || 'No enabled jobs';
+  } else {
+    setVal('jobsVal', '—'); $('jobsSub').textContent = 'Open Job Configuration';
+  }
+  const s = d.scheduler || {};
+  setVal('schedVal', `${s.active || 0}<span style="font-size:.8rem;color:#94A3B8;font-weight:600;">active · ${s.paused || 0} paused</span>`);
+  $('schedSub').textContent = s.next ? `Next: ${s.next.name} · ${fmtDate(s.next.next_run_at)}`
+                                     : (s.total ? 'No upcoming runs' : 'No schedules yet');
+
+  // Migration progress
+  $('migTotal').textContent = total;
+  $('migDone').textContent = m.completed || 0;
+  $('migFailed').textContent = m.failed || 0;
+  $('migRunning').textContent = m.running || 0;
+  $('successRing').style.setProperty('--p', successRate || 0);
+  $('ringPct').textContent = successRate === null ? '—' : successRate + '%';
+
+  renderRunChart(fm ? (fm.recent_runs || []) : []);
+  renderRecentRuns(fm ? (fm.recent_runs || []) : [], !!fm);
+  renderTopTables(fm ? (fm.top_tables || []) : []);
+  renderLayers(fm ? (fm.layers || []) : []);
+  renderValidation(vl);
+  renderAssessment(d.assessment || {});
+  renderInsights(d, fm, successRate, valRate);
+}
+
+function renderPipeline(stages) {
+  const track = $('pipelineTrack');
+  track.querySelectorAll('.db-step').forEach(e => e.remove());
+  const done = stages.filter(s => s.status === 'done').length;
+  stages.forEach(s => {
+    const a = document.createElement('a');
+    a.href = s.path;
+    a.className = 'db-step ' + s.status;
+    const state = s.status === 'done' ? 'Complete' : s.status === 'running' ? 'In progress' : 'To do';
+    a.innerHTML = `<div class="db-step-dot"><span class="material-icons-outlined">${s.status === 'done' ? 'check' : esc(s.icon)}</span></div>
+                   <div class="db-step-name">${esc(s.name)}</div><div class="db-step-state">${state}</div>`;
+    track.appendChild(a);
+  });
+  $('journeyPill').textContent = `${done} of ${stages.length} complete`;
+  const n = stages.length;
+  const lastDone = stages.reduce((acc, s, i) => s.status === 'done' ? i : acc, -1);
+  $('journeyFill').style.width = n > 1 && lastDone > 0 ? (100 * lastDone / (n - 1)) + '%' : '0';
+}
+
+function renderRunChart(runs) {
+  const el = $('runChart');
+  if (!runs.length) { el.innerHTML = '<div class="db-empty">No runs recorded yet — start a migration to see activity here.</div>'; return; }
+  const data = runs.slice(0, 12).reverse();
+  const W = 640, H = 200, padL = 44, padB = 26, padT = 10;
+  const maxRows = Math.max(1, ...data.map(r => r.rows_written || 0));
+  const maxDur = Math.max(1, ...data.map(r => r.duration_sec || 0));
+  // sqrt scale keeps small runs visible next to multi-million-row loads
+  const y = v => (H - padB) - Math.sqrt(v / maxRows) * (H - padB - padT);
+  const slot = (W - padL) / data.length, bw = Math.min(42, slot * 0.55);
+  const colorOf = st => { st = String(st).toUpperCase(); return st === 'SUCCESS' ? '#2FB67C' : st.includes('PARTIAL') ? '#F2A93B' : st === 'RUNNING' ? '#D30E8C' : '#E5484D'; };
+  let g = '';
+  [0, 0.25, 1].forEach(f => {
+    const v = maxRows * f, yy = y(v);
+    g += `<line x1="${padL}" x2="${W}" y1="${yy}" y2="${yy}" stroke="#F1ECF5" />
+          <text x="${padL - 8}" y="${yy + 3}" text-anchor="end">${fmtNum(v)}</text>`;
+  });
+  let bars = '', line = '';
+  data.forEach((r, i) => {
+    const cx = padL + slot * i + slot / 2, top = y(r.rows_written || 0);
+    const h = Math.max(3, (H - padB) - top);
+    bars += `<rect class="bar" x="${cx - bw / 2}" y="${(H - padB) - h}" width="${bw}" height="${h}" rx="6" fill="${colorOf(r.status)}">
+               <title>${esc(r.run_id)}\n${(r.rows_written || 0).toLocaleString()} rows · ${r.total_tables} tables · ${fmtDur(r.duration_sec)}</title></rect>
+             <text x="${cx}" y="${H - 8}" text-anchor="middle">${esc(new Date(r.started_at).toLocaleDateString([], { month: 'short', day: 'numeric' }))}</text>`;
+    const dy = (H - padB) - (r.duration_sec / maxDur) * (H - padB - padT);
+    line += `${i ? 'L' : 'M'}${cx},${dy}`;
+  });
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Rows written per run">
+      <defs><linearGradient id="durG" x1="0" x2="1"><stop offset="0" stop-color="#ED1944"/><stop offset="1" stop-color="#582873"/></linearGradient></defs>
+      ${g}${bars}
+      ${data.length > 1 ? `<path d="${line}" fill="none" stroke="url(#durG)" stroke-width="2" stroke-dasharray="4 4" opacity=".7"><title>Duration trend</title></path>` : ''}
+    </svg>`;
+}
+
+function renderRecentRuns(runs, hasSource) {
+  const tb = $('runsBody');
+  if (!runs.length) {
+    tb.innerHTML = `<tr><td colspan="6" class="db-empty">${hasSource ? 'No runs yet.' : 'Run history is available once the Fabric control lakehouse is connected.'}</td></tr>`;
+    return;
+  }
+  tb.innerHTML = runs.slice(0, 6).map(r => `
+    <tr>
+      <td><code title="${esc(r.run_id)}">${esc(String(r.run_id).replace(/^RUN_/, '').slice(0, 15))}</code></td>
+      <td>${statusChip(r.status)}</td>
+      <td title="${esc(r.started_at)}">${fmtDate(r.started_at)}</td>
+      <td class="r">${r.success_count}/${r.total_tables}</td>
+      <td class="r">${fmtNum(r.rows_written)}</td>
+      <td class="r">${fmtDur(r.duration_sec)}</td>
+    </tr>`).join('');
+}
+
+function renderTopTables(rows) {
+  const el = $('topTables');
+  if (!rows.length) { el.innerHTML = '<div class="db-empty">No tables migrated yet.</div>'; return; }
+  const max = Math.max(1, ...rows.map(r => r.rows));
+  el.innerHTML = '<div class="db-bars">' + rows.map(r => `
+    <div class="db-bar-row">
+      <div class="db-bar-name" title="${esc(r.table)}">${esc(r.table)}<small>${esc((r.layers || []).join(' · '))} · ${r.loads} load${r.loads === 1 ? '' : 's'}</small></div>
+      <div class="db-bar-track"><div class="db-bar-fill" data-w="${(100 * r.rows / max).toFixed(1)}"></div></div>
+      <div class="db-bar-val">${fmtNum(r.rows)}</div>
+    </div>`).join('') + '</div>';
+  requestAnimationFrame(() => el.querySelectorAll('.db-bar-fill').forEach(b => b.style.width = b.dataset.w + '%'));
+}
+
+function renderLayers(layers) {
+  const colors = { raw: '#E67E22', bronze: '#B87333', silver: '#8A94A6', gold: '#D4A017' };
+  const byName = Object.fromEntries(layers.map(l => [l.layer, l]));
+  const names = ['bronze', 'silver', 'gold'];
+  layers.forEach(l => { if (!names.includes(l.layer)) names.unshift(l.layer); });
+  $('layers').innerHTML = names.map(n => {
+    const l = byName[n];
+    return `<div class="db-layer ${l ? '' : 'off'}" style="--lc:${colors[n] || '#582873'}">
+      <div class="db-layer-name">${esc(n)}</div>
+      <strong>${l ? fmtNum(l.rows) : '—'}</strong>
+      <span>${l ? `${l.tables} table${l.tables === 1 ? '' : 's'}` : 'Not built yet'}</span>
+    </div>`;
+  }).join('');
+}
+
+function renderValidation(vl) {
+  const el = $('validationBody');
+  if (!vl.total) { el.innerHTML = '<div class="db-empty">No validation results yet — validate migrated tables to compare row counts and schemas.</div>'; return; }
+  const pct = Math.round(100 * vl.pass / vl.total);
+  el.innerHTML = `<div class="db-val">
+      <div class="db-ring" style="--p:${pct}; width:92px; height:92px; background:conic-gradient(#2FB67C calc(${pct} * 1%), #FDECEC 0);">
+        <div class="db-ring-in" style="width:70px;height:70px;"><strong style="font-size:1.1rem">${pct}%</strong><small>passed</small></div>
+      </div>
+      <div class="db-val-stats">
+        <div><span>Checks run</span><strong>${vl.total}</strong></div>
+        <div><span>Passed</span><strong class="st-ok">${vl.pass}</strong></div>
+        <div><span>Failed</span><strong class="${vl.fail ? 'st-bad' : ''}">${vl.fail}</strong></div>
+        <div><span>Tables covered</span><strong>${vl.unique_tables}</strong></div>
+      </div>
+    </div>`;
+}
+
+function renderAssessment(a) {
+  const el = $('assessBody');
+  const tiles = [['Score', a.status === 'completed' ? (a.score || 0) + '%' : '—'], ['Tables', a.tables || 0], ['Views', a.views || 0],
+                 ['Procedures', a.procedures || 0], ['Issues', a.issues || 0]];
+  let html = tiles.map(([k, v]) => `<div><strong>${esc(v)}</strong><span>${k}</span></div>`).join('');
+  if (a.status !== 'completed') {
+    html += `<div class="db-assess-cta"><span>No assessment yet. Scan the source to measure readiness and spot unsupported objects.</span>
+             <a href="/assessment" class="db-link write-action">Run assessment <span class="material-icons-outlined">arrow_forward</span></a></div>`;
+  }
+  el.innerHTML = html;
+}
+
+function renderInsights(d, fm, successRate, valRate) {
+  const out = [];
+  const add = (kind, icon, html) => out.push(`<li class="ins ${kind}"><span class="material-icons-outlined">${icon}</span><span>${html}</span></li>`);
+  const c = d.connections || {}, m = d.migration || {}, s = d.scheduler || {};
+  const jc = fm ? fm.job_config || {} : {};
+  if (!d.platform_ready) add('bad', 'cloud_off', `The destination isn't reachable. Check credentials and Key Vault access. <a href="/settings">Settings →</a>`);
+  if (c.source && !c.source.configured) add('warn', 'input', `The ${esc(c.source.label)} source isn't configured yet. Assessment and new loads need it. <a href="/settings">Configure →</a>`);
+  if (m.running) add('info', 'sync', `${m.running} run${m.running > 1 ? 's are' : ' is'} in progress right now. <a href="/monitoring">Watch →</a>`);
+  if (m.total_runs && successRate === 100) add('good', 'verified', `All ${m.total_runs} runs succeeded, moving ${fmtNum(m.rows_migrated)} rows in total.`);
+  else if (m.failed) add('bad', 'report', `${m.failed} of ${m.total_runs} runs failed or partly failed. Review errors in <a href="/monitoring">Monitoring →</a>`);
+  if (!m.total_runs) add('info', 'rocket_launch', `No migrations have run yet. Configure table jobs, then start your first load.`);
+  if (jc.total && jc.enabled < jc.total) add('info', 'tune', `${jc.enabled} of ${jc.total} table jobs are enabled. Enable more to widen coverage. <a href="/job-configuration">Jobs →</a>`);
+  if (s.total && !s.active) add('warn', 'pause_circle', `All ${s.total} schedules are paused, so nothing runs automatically. <a href="/scheduler">Resume →</a>`);
+  if (fm && fm.layers) {
+    const names = fm.layers.map(l => l.layer);
+    if (names.includes('bronze') && !names.includes('silver')) add('info', 'layers', 'Bronze is loaded but Silver isn\'t built yet. Enable "build silver" on your next run.');
+    if (!names.includes('gold') && names.includes('silver')) add('info', 'star_outline', `Silver is ready. Design Gold-layer models for analytics. <a href="/data-modeling">Data Modeling →</a>`);
+  }
+  if (valRate !== null && valRate < 100) add('warn', 'rule', `${100 - valRate}% of validation checks failed. Compare row counts before cut-over. <a href="/validation">Validate →</a>`);
+  else if (fm && fm.validation && !fm.validation.total && m.total_runs) add('warn', 'fact_check', `Migrated data hasn't been validated yet. <a href="/validation">Run validation →</a>`);
+  if ((d.assessment || {}).status !== 'completed') add('info', 'analytics', `Run an assessment to get a readiness score for the source. <a href="/assessment">Assess →</a>`);
+  $('insights').innerHTML = out.slice(0, 5).join('') || '<li class="ins good"><span class="material-icons-outlined">check_circle</span><span>Everything looks healthy.</span></li>';
+}
+
+function askAssistant() {
+  const d = _dash || {}, m = d.migration || {};
+  const q = `My ${d.connections?.source?.label || 'source'} → ${d.connections?.destination?.label || 'destination'} pipeline has ${m.total_runs || 0} runs `
+          + `(${m.completed || 0} completed, ${m.failed || 0} failed) and ${(m.rows_migrated || 0).toLocaleString()} rows migrated. What should I do next?`;
+  if (window.mgAskAssistant) window.mgAskAssistant(q);
+}
+</script>
+{% endblock %}

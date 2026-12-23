@@ -1,0 +1,889 @@
+{% extends "layout.html" %}
+
+{% block content %}
+{% set FAB = path_ctx and path_ctx.migration_path == 'snowflake_to_fabric' %}
+{% if FAB %}
+<!-- ═══════ Snowflake → Fabric Assessment (full) ═══════ -->
+<div class="cart-header">
+  <h1><span class="step-num">{{ step }}</span> Assessment</h1>
+  <p>Full schema analysis of the Snowflake source – tables, views, procedures, functions, streams &amp; tasks – with Microsoft Fabric compatibility.</p>
+</div>
+
+<!-- Source + Database selector -->
+<div class="card">
+  <h3>Migration Assessment</h3>
+  <p style="color:#718096; font-size:0.85rem; margin-bottom:14px;">Discovers <strong>all</strong> Snowflake objects and analyses compatibility with <strong>Microsoft Fabric</strong>.</p>
+  <div style="display:flex; gap:14px; align-items:flex-end; flex-wrap:wrap; margin-bottom:14px;">
+    <div class="form-group" style="min-width:300px;">
+      <label>Source Connection</label>
+      <select id="srcSelect"><option value="">Loading sources…</option></select>
+    </div>
+    <div class="form-group" style="min-width:220px;">
+      <label>Database</label>
+      <select id="dbSelect"><option value="">— load databases —</option></select>
+    </div>
+    <button class="btn btn-outline" onclick="loadDatabases()">
+      <span class="material-icons-outlined" style="font-size:16px">refresh</span> Load DBs
+    </button>
+  </div>
+  <button class="btn btn-primary" id="runBtn" onclick="runAssessment()">
+    <span class="material-icons-outlined" style="font-size:16px">analytics</span>
+    Run Assessment
+  </button>
+  <button class="btn" id="downloadBtn" onclick="downloadExcel()" style="display:none; margin-left:8px; background:#27AE60; color:#fff;">
+    <span class="material-icons-outlined" style="font-size:16px">download</span>
+    Download Excel
+  </button>
+  <span id="assessStatus" style="margin-left:12px;"></span>
+</div>
+
+<!-- Summary Cards -->
+<div class="card" id="summaryCard" style="display:none;">
+  <h3>Readiness Summary <span style="font-size:0.72rem; color:#718096; font-weight:400;">(Snowflake → Microsoft Fabric)</span></h3>
+  <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(140px,1fr)); gap:12px;">
+    <div class="card" style="text-align:center; padding:16px;"><div style="font-size:2.2rem; font-weight:700;" id="scoreVal">--</div><div style="color:#718096; font-size:0.78rem;">Overall Score</div></div>
+    <div class="card" style="text-align:center; padding:16px;"><div style="font-size:2.2rem; font-weight:700;" id="totalTables">--</div><div style="color:#718096; font-size:0.78rem;">Tables</div></div>
+    <div class="card" style="text-align:center; padding:16px;"><div style="font-size:2.2rem; font-weight:700; color:#4F93D9;" id="totalViews">--</div><div style="color:#718096; font-size:0.78rem;">Views</div></div>
+    <div class="card" style="text-align:center; padding:16px;"><div style="font-size:2.2rem; font-weight:700; color:#9B59B6;" id="totalProcs">--</div><div style="color:#718096; font-size:0.78rem;">Procedures</div></div>
+    <div class="card" style="text-align:center; padding:16px;"><div style="font-size:2.2rem; font-weight:700; color:#1ABC9C;" id="totalFuncs">--</div><div style="color:#718096; font-size:0.78rem;">Functions</div></div>
+    <div class="card" style="text-align:center; padding:16px;"><div style="font-size:2.2rem; font-weight:700; color:#F39C12;" id="totalOther">--</div><div style="color:#718096; font-size:0.78rem;">Other Objects</div></div>
+    <div class="card" style="text-align:center; padding:16px;"><div style="font-size:2.2rem; font-weight:700; color:#2ECC71;" id="compatCount">--</div><div style="color:#718096; font-size:0.78rem;">Fully Compatible</div></div>
+    <div class="card" style="text-align:center; padding:16px;"><div style="font-size:2.2rem; font-weight:700; color:#E74C3C;" id="issueCount">--</div><div style="color:#718096; font-size:0.78rem;">Total Issues</div></div>
+  </div>
+  <p id="summaryText" style="margin-top:12px; font-size:0.88rem; font-weight:500;"></p>
+  <p id="sizeSummary" style="margin-top:4px; font-size:0.82rem; color:#718096;"></p>
+</div>
+
+<!-- Tabs -->
+<div id="tabContainer" style="display:none;">
+  <div style="display:flex; gap:0; border-bottom:2px solid #E2E8F0; margin-bottom:0; flex-wrap:wrap;">
+    <button class="tab-btn active" data-tab="tables" onclick="switchTab('tables',this)">Tables</button>
+    <button class="tab-btn" data-tab="views" onclick="switchTab('views',this)">Views</button>
+    <button class="tab-btn" data-tab="procedures" onclick="switchTab('procedures',this)">Procedures</button>
+    <button class="tab-btn" data-tab="functions" onclick="switchTab('functions',this)">Functions</button>
+    <button class="tab-btn" data-tab="streams" onclick="switchTab('streams',this)">Streams &amp; Tasks</button>
+    <button class="tab-btn" data-tab="others" onclick="switchTab('others',this)">Other</button>
+    <button class="tab-btn" data-tab="pi" onclick="switchTab('pi',this)">
+      <span class="material-icons-outlined" style="font-size:14px; vertical-align:middle;">shield</span> PI Columns
+    </button>
+    <button class="tab-btn" data-tab="issues" onclick="switchTab('issues',this)">All Issues</button>
+  </div>
+</div>
+
+<div class="card tab-panel" id="panel-tables" style="display:none;"><h3>Table Analysis</h3><div id="detailTable"></div></div>
+<div class="card tab-panel" id="panel-views" style="display:none;"><h3>View Analysis</h3><div id="viewTable"></div></div>
+<div class="card tab-panel" id="panel-procedures" style="display:none;"><h3>Stored Procedure Analysis</h3><div id="procTable"></div></div>
+<div class="card tab-panel" id="panel-functions" style="display:none;"><h3>Function Analysis</h3><div id="funcTable"></div></div>
+<div class="card tab-panel" id="panel-streams" style="display:none;"><h3>Streams &amp; Tasks (CDC / Scheduling)</h3><div id="streamTable"></div></div>
+<div class="card tab-panel" id="panel-others" style="display:none;"><h3>Other Objects (Sequences)</h3><div id="otherTable"></div></div>
+
+<div class="card tab-panel" id="panel-pi" style="display:none;">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+    <h3 style="margin:0;"><span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#E74C3C;">shield</span> Suggested PI (Personal Information) Columns</h3>
+    <button class="btn btn-primary" id="savePiBtn" onclick="savePIUpdates()" style="display:none;"><span class="material-icons-outlined" style="font-size:16px">save</span> Save</button>
+  </div>
+  <p style="color:#718096; font-size:0.84rem; margin-bottom:14px;">Columns detected as potentially personal/sensitive. Toggle to <strong>accept</strong> or <strong>reject</strong> — accepted columns are flagged for masking/governance during the Fabric migration.</p>
+  <span id="piSaveStatus" style="font-size:0.82rem;"></span>
+  <div id="piTable"></div>
+</div>
+
+<div class="card tab-panel" id="panel-issues" style="display:none;"><h3>All Fabric Compatibility Issues</h3><div id="issuesTable"></div></div>
+
+<style>
+  .tab-btn { padding:10px 18px; border:none; background:transparent; cursor:pointer; font-size:0.84rem; font-weight:600; color:#718096; border-bottom:3px solid transparent; transition:all 0.2s; }
+  .tab-btn:hover { color:#D30E8C; }
+  .tab-btn.active { color:#D30E8C; border-bottom-color:#D30E8C; }
+  .complexity-badge { padding:2px 8px; border-radius:10px; font-size:0.72rem; font-weight:600; text-transform:uppercase; }
+  .cx-low { background:#D5F5E3; color:#27AE60; }
+  .cx-medium { background:#FEF3C7; color:#D97706; }
+  .cx-high { background:#FDE8E8; color:#C0392B; }
+</style>
+
+<script>
+const API = '/api';
+const CID = 'default';
+
+function parseError(err) {
+  if (typeof err === 'string') return err;
+  if (err && err.detail) {
+    if (typeof err.detail === 'string') return err.detail;
+    if (Array.isArray(err.detail)) return err.detail.map(e => (e.loc ? e.loc.join('.') + ': ' : '') + (e.msg || '')).join('; ');
+  }
+  return JSON.stringify(err);
+}
+
+document.addEventListener('DOMContentLoaded', () => { loadSources(); });
+
+/* Load Snowflake source(s) into the dropdown */
+async function loadSources() {
+  try {
+    const r = await fetch(`${API}/settings/${CID}/sources`);
+    const sources = await r.json();
+    const sel = document.getElementById('srcSelect');
+    const snow = (sources || []).filter(s => ((s.connection||s).source_type) === 'snowflake');
+    if (!snow.length) {
+      sel.innerHTML = '<option value="">No Snowflake source – add one on the Connection page</option>';
+      return;
+    }
+    sel.innerHTML = snow.map(s => {
+      const c = s.connection || s;
+      const sid = c.source_id || '';
+      const label = (c.account || '') + (c.database ? ' / ' + c.database : '');
+      return `<option value="${sid}" data-db="${c.database||''}">${label || sid}</option>`;
+    }).join('');
+    loadDatabases();
+  } catch (e) {
+    document.getElementById('srcSelect').innerHTML = '<option value="">Failed to load sources</option>';
+  }
+}
+
+/* Populate the database dropdown from the Snowflake source */
+async function loadDatabases() {
+  const sel = document.getElementById('dbSelect');
+  const st = document.getElementById('assessStatus');
+  try {
+    const r = await fetch(`${API}/snowflake-source/${CID}/databases`);
+    const d = await r.json();
+    if (!r.ok) throw new Error(parseError(d));
+    const srcOpt = document.querySelector('#srcSelect option:checked');
+    const preferred = srcOpt ? srcOpt.getAttribute('data-db') : '';
+    sel.innerHTML = '<option value="">— select a database —</option>' +
+      (d.databases || []).map(db => `<option value="${db}" ${db===preferred?'selected':''}>${db}</option>`).join('');
+  } catch (e) {
+    sel.innerHTML = '<option value="">— configure Snowflake source —</option>';
+    st.innerHTML = '<span style="color:#E67E22;">Configure the Snowflake source on the Connection page to load databases.</span>';
+  }
+}
+
+function switchTab(tab, btn) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.querySelectorAll('.tab-panel').forEach(p => p.style.display = 'none');
+  const panel = document.getElementById('panel-' + tab);
+  if (panel) panel.style.display = '';
+}
+
+async function runAssessment() {
+  const sid = document.getElementById('srcSelect').value;
+  const db = document.getElementById('dbSelect').value;
+  const el = document.getElementById('assessStatus');
+  if (!sid) { el.innerHTML = '<span style="color:#E74C3C">Select a Snowflake source first.</span>'; return; }
+  if (!db) { el.innerHTML = '<span style="color:#E74C3C">Select a database to assess.</span>'; return; }
+  const btn = document.getElementById('runBtn');
+  btn.disabled = true;
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Discovering &amp; analysing all objects&hellip;</span>';
+  try {
+    const r = await fetch(`${API}/assessment/${CID}/${sid}/run?database=${encodeURIComponent(db)}`, { method: 'POST' });
+    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(parseError(e)); }
+    const d = await r.json();
+    el.innerHTML = '<span style="color:#2ECC71">&#10003; Assessment complete</span>';
+    renderAll(d);
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+  btn.disabled = false;
+}
+
+let _assessData = null;
+function renderAll(d) {
+  _assessData = d;
+  renderSummary(d);
+  const objs = d.objects || [];
+  renderTableDetails(d.tables || []);
+  renderObjectGroup('viewTable', objs.filter(o => o.object_type === 'VIEW'), true);
+  renderObjectGroup('procTable', objs.filter(o => o.object_type === 'PROCEDURE'), true);
+  renderObjectGroup('funcTable', objs.filter(o => ['FUNCTION','SCALAR_FUNCTION','TABLE_FUNCTION'].includes(o.object_type)), true);
+  renderObjectGroup('streamTable', objs.filter(o => ['STREAM','TASK'].includes(o.object_type)), false);
+  renderObjectGroup('otherTable', objs.filter(o => ['SEQUENCE','SYNONYM','USER_TYPE'].includes(o.object_type)), false);
+  renderPIColumns(d.tables || []);
+  renderIssues(d.unsupported_features || []);
+  document.getElementById('tabContainer').style.display = '';
+  document.getElementById('downloadBtn').style.display = 'inline-flex';
+  switchTab('tables', document.querySelector('.tab-btn[data-tab="tables"]'));
+}
+
+function downloadExcel() {
+  const sid = document.getElementById('srcSelect').value;
+  if (!sid) return;
+  window.location.href = `${API}/assessment/${CID}/${sid}/download/excel`;
+}
+
+function renderSummary(d) {
+  const score = d.readiness_score || 0;
+  const scoreEl = document.getElementById('scoreVal');
+  scoreEl.textContent = Math.round(score) + '%';
+  scoreEl.style.color = score >= 80 ? '#2ECC71' : score >= 50 ? '#F39C12' : '#E74C3C';
+  document.getElementById('totalTables').textContent = d.total_tables || 0;
+  document.getElementById('totalViews').textContent = d.total_views || 0;
+  document.getElementById('totalProcs').textContent = d.total_procedures || 0;
+  document.getElementById('totalFuncs').textContent = d.total_functions || 0;
+  const os = d.object_summary || {};
+  const other = (os.sequences || 0) + (os.streams || 0) + (os.tasks || 0) + (os.synonyms || 0) + (os.user_types || 0) + (os.triggers || 0);
+  document.getElementById('totalOther').textContent = other;
+  const tblReady = (d.tables || []).filter(t => t.readiness === 'ready').length;
+  const objReady = (d.objects || []).filter(o => o.readiness === 'ready').length;
+  document.getElementById('compatCount').textContent = tblReady + objReady;
+  document.getElementById('issueCount').textContent = (d.unsupported_features || []).length;
+  document.getElementById('summaryCard').style.display = '';
+  const sumEl = document.getElementById('summaryText');
+  sumEl.textContent = d.readiness_summary || '';
+  sumEl.style.color = score >= 80 ? '#2ECC71' : score >= 50 ? '#F39C12' : '#E74C3C';
+  const rows = d.total_rows || 0, mb = d.total_size_mb || 0;
+  document.getElementById('sizeSummary').textContent = `${rows.toLocaleString()} total rows · ${mb.toFixed(1)} MB estimated size`;
+}
+
+function renderTableDetails(tables) {
+  if (!tables.length) { document.getElementById('detailTable').innerHTML = '<p style="color:#718096">No tables found.</p>'; return; }
+  let h = '<table style="width:100%; border-collapse:collapse; font-size:0.82rem;"><tr>' +
+    ['Schema.Table','Cols','Rows','Size MB','PK Column(s)','PI Columns','Identity','Issues','Readiness']
+      .map((x,i)=>`<th style="text-align:${i>=1&&i<=3?'right':'left'}; padding:8px; border-bottom:2px solid #E2E8F0;">${x}</th>`).join('') + '</tr>';
+  tables.forEach(t => {
+    const iCount = (t.unsupported_features || []).length;
+    const pk = (t.pk_columns || []).join(', ') || '<span style="color:#E74C3C;">None</span>';
+    const piAccepted = (t.pi_suggestions || []).filter(p => p.accepted);
+    const pi = piAccepted.length;
+    const piLabel = piAccepted.map(p => p.column_name).join(', ');
+    h += `<tr style="border-bottom:1px solid #E2E8F0;">
+      <td style="padding:7px 8px; font-weight:500;">${t.schema_name}.${t.table_name}</td>
+      <td style="padding:7px 8px; text-align:right;">${t.column_count || '-'}</td>
+      <td style="padding:7px 8px; text-align:right;">${(t.row_count||0).toLocaleString()}</td>
+      <td style="padding:7px 8px; text-align:right;">${t.size_mb ? t.size_mb.toFixed(2) : '-'}</td>
+      <td style="padding:7px 8px;"><code style="font-size:0.76rem; background:#FCEEF6; padding:2px 6px; border-radius:4px; color:#B01C87;">${pk}</code></td>
+      <td style="padding:7px 8px;">${pi ? '<code style="font-size:0.76rem; background:#FDE8E8; padding:2px 6px; border-radius:4px; color:#C0392B;" title="'+piLabel+'">'+pi+' field'+(pi>1?'s':'')+'</code>' : '<span style="color:#A0AEC0;">-</span>'}</td>
+      <td style="padding:7px 8px; text-align:center;">${flag(t.has_identity)}</td>
+      <td style="padding:7px 8px; text-align:center;">${iCount ? '<span style="color:#E74C3C; font-weight:600;">'+iCount+'</span>' : '-'}</td>
+      <td style="padding:7px 8px; text-align:center;">${readinessBadge(t.readiness)}</td>
+    </tr>`;
+  });
+  h += '</table>';
+  document.getElementById('detailTable').innerHTML = h;
+}
+
+function renderObjectGroup(containerId, items, showLines) {
+  const el = document.getElementById(containerId);
+  if (!items.length) { el.innerHTML = '<p style="color:#718096">None discovered in this source.</p>'; return; }
+  let h = '<table style="width:100%; border-collapse:collapse; font-size:0.82rem;"><tr>';
+  h += '<th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Type</th><th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Schema.Name</th>';
+  if (showLines) h += '<th style="text-align:right; padding:8px; border-bottom:2px solid #E2E8F0;">Lines</th>';
+  h += '<th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Complexity</th><th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Issues</th><th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Readiness</th></tr>';
+  items.forEach(o => {
+    const iCount = (o.issues || []).length;
+    h += `<tr style="border-bottom:1px solid #E2E8F0;">
+      <td style="padding:7px 8px;"><span style="font-size:0.75rem; text-transform:uppercase; font-weight:600; color:#718096;">${o.object_type}</span></td>
+      <td style="padding:7px 8px; font-weight:500;">${o.schema_name}.${o.object_name}</td>`;
+    if (showLines) h += `<td style="padding:7px 8px; text-align:right;">${o.line_count || '-'}</td>`;
+    h += `<td style="padding:7px 8px; text-align:center;"><span class="complexity-badge cx-${o.complexity}">${o.complexity}</span></td>
+      <td style="padding:7px 8px; text-align:center;">${iCount ? '<span style="color:#E74C3C; font-weight:600;">'+iCount+'</span>' : '-'}</td>
+      <td style="padding:7px 8px; text-align:center;">${readinessBadge(o.readiness)}</td></tr>`;
+  });
+  h += '</table>';
+  el.innerHTML = h;
+}
+
+function renderIssues(issues) {
+  const el = document.getElementById('issuesTable');
+  if (!issues.length) { el.innerHTML = '<p style="color:#2ECC71; font-weight:500;">No compatibility issues found!</p>'; return; }
+  let h = '<div style="margin-bottom:12px;"><select id="sevFilter" onchange="filterIssues()" style="padding:5px 10px; border-radius:6px; border:1px solid #E2E8F0; font-size:0.82rem;"><option value="all">All severities</option><option value="blocker">Blocker</option><option value="error">Error</option><option value="warning">Warning</option><option value="info">Info</option></select><span style="margin-left:12px; color:#718096; font-size:0.82rem;" id="issueFilterCount">'+issues.length+' issues</span></div>';
+  h += '<table id="issuesTbl" style="width:100%; border-collapse:collapse; font-size:0.82rem;"><tr>' +
+    ['Severity','Feature','Object','Description','Recommendation'].map(x=>`<th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">${x}</th>`).join('') + '</tr>';
+  issues.forEach(i => {
+    const sev = (i.severity || 'info').toLowerCase();
+    const color = sev === 'blocker' ? '#8E44AD' : sev === 'error' ? '#E74C3C' : sev === 'warning' ? '#F39C12' : '#D30E8C';
+    h += `<tr class="issue-row" data-sev="${sev}" style="border-bottom:1px solid #E2E8F0;">
+      <td style="padding:7px 8px;"><span style="color:${color}; font-weight:600; text-transform:uppercase; font-size:0.73rem;">${sev}</span></td>
+      <td style="padding:7px 8px;">${i.feature_name || '-'}</td>
+      <td style="padding:7px 8px; font-weight:500; max-width:220px; word-break:break-all;">${i.source_object || '-'}</td>
+      <td style="padding:7px 8px;">${i.description || ''}</td>
+      <td style="padding:7px 8px; color:#718096;">${i.recommendation || '-'}</td></tr>`;
+  });
+  h += '</table>';
+  el.innerHTML = h;
+}
+function filterIssues() {
+  const f = document.getElementById('sevFilter').value; let vis = 0;
+  document.querySelectorAll('.issue-row').forEach(r => { const show = f === 'all' || r.dataset.sev === f; r.style.display = show ? '' : 'none'; if (show) vis++; });
+  document.getElementById('issueFilterCount').textContent = vis + ' issues';
+}
+
+let _piUpdates = {};
+function renderPIColumns(tables) {
+  const el = document.getElementById('piTable');
+  _piUpdates = {};
+  let allPi = [];
+  tables.forEach(t => (t.pi_suggestions || []).forEach(p => allPi.push({ schema: t.schema_name, table: t.table_name, ...p })));
+  const piTab = document.querySelector('.tab-btn[data-tab="pi"]');
+  if (!allPi.length) {
+    el.innerHTML = '<p style="color:#2ECC71; font-weight:500;">No PI columns detected in this source.</p>';
+    document.getElementById('savePiBtn').style.display = 'none';
+    if (piTab) piTab.innerHTML = '<span class="material-icons-outlined" style="font-size:14px; vertical-align:middle;">shield</span> PI Columns';
+    return;
+  }
+  document.getElementById('savePiBtn').style.display = 'inline-flex';
+  if (piTab) piTab.innerHTML = `<span class="material-icons-outlined" style="font-size:14px; vertical-align:middle;">shield</span> PI Columns <span style="background:#E74C3C; color:#fff; border-radius:50%; padding:1px 6px; font-size:0.68rem; margin-left:4px;">${allPi.length}</span>`;
+  let h = '<table style="width:100%; border-collapse:collapse; font-size:0.82rem;"><tr>' +
+    ['Schema.Table','Column','Reason','Accept','Action'].map((x,i)=>`<th style="text-align:${i>=3?'center':'left'}; padding:8px; border-bottom:2px solid #E2E8F0;">${x}</th>`).join('') + '</tr>';
+  allPi.forEach((p, idx) => {
+    const key = `${p.schema}.${p.table}.${p.column_name}`;
+    h += `<tr style="border-bottom:1px solid #E2E8F0;">
+      <td style="padding:7px 8px; font-weight:500;">${p.schema}.${p.table}</td>
+      <td style="padding:7px 8px;"><code style="font-size:0.78rem; background:#FDE8E8; padding:2px 8px; border-radius:4px; color:#C0392B;">${p.column_name}</code></td>
+      <td style="padding:7px 8px;"><span style="color:#E74C3C; font-weight:500; font-size:0.78rem;"><span class="material-icons-outlined" style="font-size:13px; vertical-align:middle;">warning</span> ${p.reason}</span></td>
+      <td style="padding:7px 8px; text-align:center;"><label class="switch" style="transform:scale(0.8);"><input type="checkbox" ${p.accepted?'checked':''} onchange="togglePI('${key}','${p.schema}','${p.table}','${p.column_name}',this.checked,${idx})"><span class="slider"></span></label></td>
+      <td style="padding:7px 8px; text-align:center;"><span style="font-size:0.75rem; font-weight:600; padding:2px 8px; border-radius:10px; ${p.accepted?'background:#D5F5E3; color:#27AE60;':'background:#FDE8E8; color:#E74C3C;'}" id="pi-status-${idx}">${p.accepted?'ACCEPTED':'REJECTED'}</span></td></tr>`;
+  });
+  h += '</table>';
+  el.innerHTML = h;
+}
+function togglePI(key, schema, table, column, accepted, idx) {
+  _piUpdates[key] = { schema_name: schema, table_name: table, column_name: column, accepted: accepted };
+  const badge = document.getElementById(`pi-status-${idx}`);
+  if (badge) { badge.textContent = accepted ? 'ACCEPTED' : 'REJECTED'; badge.style.background = accepted ? '#D5F5E3' : '#FDE8E8'; badge.style.color = accepted ? '#27AE60' : '#E74C3C'; }
+}
+async function savePIUpdates() {
+  const el = document.getElementById('piSaveStatus');
+  const updates = Object.values(_piUpdates);
+  if (!updates.length) { el.innerHTML = '<span style="color:#F39C12">No changes to save.</span>'; return; }
+  const sid = document.getElementById('srcSelect').value;
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Saving…</span>';
+  try {
+    const r = await fetch(`${API}/assessment/${CID}/${sid}/pi-columns`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(updates) });
+    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(parseError(e)); }
+    const d = await r.json();
+    el.innerHTML = `<span style="color:#2ECC71">&#10003; ${d.message}</span>`;
+    _piUpdates = {};
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+
+function flag(v) { return v ? '<span style="color:#F39C12;">&#9679;</span>' : '<span style="color:#CBD5E0;">-</span>'; }
+function readinessBadge(rd) {
+  const cfg = { ready:{color:'#2ECC71',icon:'&#10003;',label:'Ready'}, needs_review:{color:'#F39C12',icon:'&#9888;',label:'Review'}, blocked:{color:'#E74C3C',icon:'&#10007;',label:'Blocked'} };
+  const c = cfg[rd] || cfg.ready;
+  return `<span style="color:${c.color}; font-weight:600; font-size:0.78rem;">${c.icon} ${c.label}</span>`;
+}
+</script>
+
+{% else %}
+<div class="cart-header">
+  <h1><span class="step-num">{{ step }}</span> Assessment</h1>
+  <p>Full schema analysis – tables, views, stored procedures, functions, triggers and more</p>
+</div>
+
+<!-- Source Selector -->
+<div class="card">
+  <h3>Migration Assessment</h3>
+  {% set _src_lbl = path_ctx.indicator.source_label if path_ctx and path_ctx.indicator else 'source' %}
+  {% set _dst_lbl = path_ctx.indicator.dest_label if path_ctx and path_ctx.indicator else 'Snowflake' %}
+  <p style="color:#718096; font-size:0.85rem; margin-bottom:14px;">Discovers <strong>all</strong> {{ _src_lbl }} database objects and analyses compatibility with <strong>{{ _dst_lbl }}</strong>.</p>
+  <div class="form-group" style="max-width:350px; margin-bottom:14px;">
+    <label>Source Connection</label>
+    <select id="srcSelect"><option value="">Loading sources…</option></select>
+  </div>
+  <button class="btn btn-primary" id="runBtn" onclick="runAssessment()">
+    <span class="material-icons-outlined" style="font-size:16px">analytics</span>
+    Run Assessment
+  </button>
+  <button class="btn" id="downloadBtn" onclick="downloadExcel()" style="display:none; margin-left:8px; background:#27AE60; color:#fff;">
+    <span class="material-icons-outlined" style="font-size:16px">download</span>
+    Download Excel
+  </button>
+  <span id="assessStatus" style="margin-left:12px;"></span>
+</div>
+
+<!-- Summary Cards -->
+<div class="card" id="summaryCard" style="display:none;">
+  <h3>Readiness Summary</h3>
+  <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(140px,1fr)); gap:12px;">
+    <div class="card" style="text-align:center; padding:16px;">
+      <div style="font-size:2.2rem; font-weight:700;" id="scoreVal">--</div>
+      <div style="color:#718096; font-size:0.78rem;">Overall Score</div>
+    </div>
+    <div class="card" style="text-align:center; padding:16px;">
+      <div style="font-size:2.2rem; font-weight:700;" id="totalTables">--</div>
+      <div style="color:#718096; font-size:0.78rem;">Tables</div>
+    </div>
+    <div class="card" style="text-align:center; padding:16px;">
+      <div style="font-size:2.2rem; font-weight:700; color:#4F93D9;" id="totalViews">--</div>
+      <div style="color:#718096; font-size:0.78rem;">Views</div>
+    </div>
+    <div class="card" style="text-align:center; padding:16px;">
+      <div style="font-size:2.2rem; font-weight:700; color:#9B59B6;" id="totalProcs">--</div>
+      <div style="color:#718096; font-size:0.78rem;">Procedures</div>
+    </div>
+    <div class="card" style="text-align:center; padding:16px;">
+      <div style="font-size:2.2rem; font-weight:700; color:#1ABC9C;" id="totalFuncs">--</div>
+      <div style="color:#718096; font-size:0.78rem;">Functions</div>
+    </div>
+    <div class="card" style="text-align:center; padding:16px;">
+      <div style="font-size:2.2rem; font-weight:700; color:#F39C12;" id="totalOther">--</div>
+      <div style="color:#718096; font-size:0.78rem;">Other Objects</div>
+    </div>
+    <div class="card" style="text-align:center; padding:16px;">
+      <div style="font-size:2.2rem; font-weight:700; color:#2ECC71;" id="compatCount">--</div>
+      <div style="color:#718096; font-size:0.78rem;">Fully Compatible</div>
+    </div>
+    <div class="card" style="text-align:center; padding:16px;">
+      <div style="font-size:2.2rem; font-weight:700; color:#E74C3C;" id="issueCount">--</div>
+      <div style="color:#718096; font-size:0.78rem;">Total Issues</div>
+    </div>
+  </div>
+  <p id="summaryText" style="margin-top:12px; font-size:0.88rem; font-weight:500;"></p>
+  <p id="sizeSummary" style="margin-top:4px; font-size:0.82rem; color:#718096;"></p>
+</div>
+
+<!-- Tabs for object type sections -->
+<div id="tabContainer" style="display:none;">
+  <div style="display:flex; gap:0; border-bottom:2px solid #E2E8F0; margin-bottom:0; flex-wrap:wrap;">
+    <button class="tab-btn active" data-tab="tables" onclick="switchTab('tables',this)">Tables</button>
+    <button class="tab-btn" data-tab="views" onclick="switchTab('views',this)">Views</button>
+    <button class="tab-btn" data-tab="procedures" onclick="switchTab('procedures',this)">Procedures</button>
+    <button class="tab-btn" data-tab="functions" onclick="switchTab('functions',this)">Functions</button>
+    <button class="tab-btn" data-tab="triggers" onclick="switchTab('triggers',this)">Triggers</button>
+    <button class="tab-btn" data-tab="others" onclick="switchTab('others',this)">Other</button>
+    <button class="tab-btn" data-tab="pi" onclick="switchTab('pi',this)">
+      <span class="material-icons-outlined" style="font-size:14px; vertical-align:middle;">shield</span> PI Columns
+    </button>
+    <button class="tab-btn" data-tab="issues" onclick="switchTab('issues',this)">All Issues</button>
+  </div>
+</div>
+
+<!-- Tab contents -->
+<div class="card tab-panel" id="panel-tables" style="display:none;"><h3>Table Analysis</h3><div id="detailTable"></div></div>
+<div class="card tab-panel" id="panel-views" style="display:none;"><h3>View Analysis</h3><div id="viewTable"></div></div>
+<div class="card tab-panel" id="panel-procedures" style="display:none;"><h3>Stored Procedure Analysis</h3><div id="procTable"></div></div>
+<div class="card tab-panel" id="panel-functions" style="display:none;"><h3>Function Analysis</h3><div id="funcTable"></div></div>
+<div class="card tab-panel" id="panel-triggers" style="display:none;"><h3>Trigger Analysis</h3><div id="trigTable"></div></div>
+<div class="card tab-panel" id="panel-others" style="display:none;"><h3>Other Objects</h3><div id="otherTable"></div></div>
+
+<!-- PI Columns Tab -->
+<div class="card tab-panel" id="panel-pi" style="display:none;">
+  <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
+    <h3 style="margin:0;">
+      <span class="material-icons-outlined" style="font-size:18px; vertical-align:middle; color:#E74C3C;">shield</span>
+      Suggested PI (Personal Information) Columns
+    </h3>
+    <button class="btn btn-primary" id="savePiBtn" onclick="savePIUpdates()" style="display:none;">
+      <span class="material-icons-outlined" style="font-size:16px">save</span> Save PI decisions
+    </button>
+  </div>
+  <p style="color:#718096; font-size:0.84rem; margin-bottom:14px;">
+    These columns were detected as potentially containing personal/sensitive information. Toggle to <strong>accept</strong> or <strong>reject</strong> each suggestion.
+    Accepted PI columns will be flagged for masking/governance in {{ _dst_lbl }}.
+  </p>
+  <span id="piSaveStatus" style="font-size:0.82rem;"></span>
+  <div id="piTable"></div>
+</div>
+
+<div class="card tab-panel" id="panel-issues" style="display:none;"><h3>All Compatibility Issues</h3><div id="issuesTable"></div></div>
+
+<style>
+  .tab-btn {
+    padding:10px 18px; border:none; background:transparent; cursor:pointer;
+    font-size:0.84rem; font-weight:600; color:#718096; border-bottom:3px solid transparent;
+    transition: all 0.2s;
+  }
+  .tab-btn:hover { color:#D30E8C; }
+  .tab-btn.active { color:#D30E8C; border-bottom-color:#D30E8C; }
+  .complexity-badge {
+    padding:2px 8px; border-radius:10px; font-size:0.72rem; font-weight:600; text-transform:uppercase;
+  }
+  .cx-low { background:#D5F5E3; color:#27AE60; }
+  .cx-medium { background:#FEF3C7; color:#D97706; }
+  .cx-high { background:#FDE8E8; color:#C0392B; }
+</style>
+
+<script>
+const API = '/api';
+const CID = 'default';
+
+function parseError(err) {
+  if (typeof err === 'string') return err;
+  if (err && err.detail) {
+    if (typeof err.detail === 'string') return err.detail;
+    if (Array.isArray(err.detail)) return err.detail.map(e => (e.loc ? e.loc.join('.') + ': ' : '') + (e.msg || '')).join('; ');
+  }
+  return JSON.stringify(err);
+}
+
+document.addEventListener('DOMContentLoaded', loadSources);
+
+async function loadSources() {
+  try {
+    const r = await fetch(`${API}/settings/${CID}/sources`);
+    const all = (await r.json()) || [];
+    const sel = document.getElementById('srcSelect');
+    // Only offer sources this migration path can assess, active type first —
+    // a stale Snowflake source must not be picked on an Azure SQL path.
+    const ACTIVE = {{ (path_ctx.source_type if path_ctx else '') | tojson }};
+    const ALLOWED = {{ (path_ctx.source_types if path_ctx and path_ctx.source_types else []) | tojson }};
+    const typeOf = s => (s.connection || s).source_type;
+    let sources = all.filter(s => !ALLOWED.length || ALLOWED.includes(typeOf(s)));
+    sources.sort((a, b) => (typeOf(b) === ACTIVE) - (typeOf(a) === ACTIVE));
+    if (!sources.length) {
+      sel.innerHTML = '<option value="">No source configured for this migration path – set it up on the Settings page</option>';
+      return;
+    }
+    const TYPE_LABEL = { azure_sql: 'Azure SQL', sql_server: 'SQL Server', mysql: 'MySQL', azure_synapse: 'Synapse', snowflake: 'Snowflake' };
+    const esc = v => String(v ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+    sel.innerHTML = sources.map(s => {
+      const c = s.connection || s;
+      const sid = c.source_id || s.source_id || '';
+      const label = `${TYPE_LABEL[c.source_type] || c.source_type} · ${c.database || ''} (${c.host || c.account || ''})`;
+      return `<option value="${esc(sid)}">${esc(label)}</option>`;
+    }).join('');
+  } catch (e) {
+    document.getElementById('srcSelect').innerHTML = '<option value="">Failed to load sources</option>';
+  }
+}
+
+/* ── Tab switching ── */
+function switchTab(tab, btn) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.querySelectorAll('.tab-panel').forEach(p => p.style.display = 'none');
+  const panel = document.getElementById('panel-' + tab);
+  if (panel) panel.style.display = '';
+}
+
+/* ── Run Assessment ── */
+async function runAssessment() {
+  const sid = document.getElementById('srcSelect').value;
+  const el = document.getElementById('assessStatus');
+  if (!sid) { el.innerHTML = '<span style="color:#E74C3C">Please select a source connection first.</span>'; return; }
+  const btn = document.getElementById('runBtn');
+  btn.disabled = true;
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Discovering &amp; analysing all objects&hellip;</span>';
+
+  try {
+    const r = await fetch(`${API}/assessment/${CID}/${sid}/run`, { method: 'POST' });
+    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(parseError(e)); }
+    const d = await r.json();
+    el.innerHTML = '<span style="color:#2ECC71">&#10003; Assessment complete</span>';
+    renderAll(d);
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+  btn.disabled = false;
+}
+
+/* ── Render Everything ── */
+let _assessData = null;  // Keep reference for PI updates
+function renderAll(d) {
+  _assessData = d;
+  renderSummary(d);
+  const objs = d.objects || [];
+  renderTableDetails(d.tables || []);
+  renderObjectGroup('viewTable', objs.filter(o => o.object_type === 'VIEW'), true);
+  renderObjectGroup('procTable', objs.filter(o => o.object_type === 'PROCEDURE'), true);
+  renderObjectGroup('funcTable', objs.filter(o => ['FUNCTION','SCALAR_FUNCTION','TABLE_FUNCTION'].includes(o.object_type)), true);
+  renderObjectGroup('trigTable', objs.filter(o => o.object_type === 'TRIGGER'), false);
+  renderObjectGroup('otherTable', objs.filter(o => ['SYNONYM','SEQUENCE','USER_TYPE'].includes(o.object_type)), false);
+  renderPIColumns(d.tables || []);
+  renderIssues(d.unsupported_features || []);
+
+  document.getElementById('tabContainer').style.display = '';
+  document.getElementById('downloadBtn').style.display = 'inline-flex';
+  // show tables tab by default
+  switchTab('tables', document.querySelector('.tab-btn[data-tab="tables"]'));
+}
+
+/* ── Download Excel ── */
+function downloadExcel() {
+  const sid = document.getElementById('srcSelect').value;
+  if (!sid) return;
+  window.location.href = `${API}/assessment/${CID}/${sid}/download/excel`;
+}
+
+function renderSummary(d) {
+  const score = d.readiness_score || 0;
+  const scoreEl = document.getElementById('scoreVal');
+  scoreEl.textContent = Math.round(score) + '%';
+  scoreEl.style.color = score >= 80 ? '#2ECC71' : score >= 50 ? '#F39C12' : '#E74C3C';
+
+  document.getElementById('totalTables').textContent = d.total_tables || 0;
+  document.getElementById('totalViews').textContent = d.total_views || 0;
+  document.getElementById('totalProcs').textContent = d.total_procedures || 0;
+  document.getElementById('totalFuncs').textContent = d.total_functions || 0;
+
+  const os = d.object_summary || {};
+  const other = (os.triggers || 0) + (os.synonyms || 0) + (os.sequences || 0) + (os.user_types || 0);
+  document.getElementById('totalOther').textContent = other;
+
+  // Fully compatible = tables + objects with readiness == ready
+  const tblReady = (d.tables || []).filter(t => t.readiness === 'ready').length;
+  const objReady = (d.objects || []).filter(o => o.readiness === 'ready').length;
+  document.getElementById('compatCount').textContent = tblReady + objReady;
+
+  document.getElementById('issueCount').textContent = (d.unsupported_features || []).length;
+  document.getElementById('summaryCard').style.display = '';
+
+  const sumEl = document.getElementById('summaryText');
+  sumEl.textContent = d.readiness_summary || '';
+  sumEl.style.color = score >= 80 ? '#2ECC71' : score >= 50 ? '#F39C12' : '#E74C3C';
+
+  const sizeEl = document.getElementById('sizeSummary');
+  const rows = d.total_rows || 0;
+  const mb = d.total_size_mb || 0;
+  sizeEl.textContent = `${rows.toLocaleString()} total rows · ${mb.toFixed(1)} MB estimated size`;
+}
+
+/* ── Tables tab ── */
+function renderTableDetails(tables) {
+  if (!tables.length) { document.getElementById('detailTable').innerHTML = '<p style="color:#718096">No tables found.</p>'; return; }
+  let h = '<table style="width:100%; border-collapse:collapse; font-size:0.82rem;">';
+  h += `<tr>
+    <th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Schema.Table</th>
+    <th style="text-align:right; padding:8px; border-bottom:2px solid #E2E8F0;">Cols</th>
+    <th style="text-align:right; padding:8px; border-bottom:2px solid #E2E8F0;">Rows</th>
+    <th style="text-align:right; padding:8px; border-bottom:2px solid #E2E8F0;">Size MB</th>
+    <th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">PK Column(s)</th>
+    <th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Incr. Column</th>
+    <th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Cluster Key</th>
+    <th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">PI Columns</th>
+    <th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Identity</th>
+    <th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Computed</th>
+    <th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Triggers</th>
+    <th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">FK</th>
+    <th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Indexes</th>
+    <th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Issues</th>
+    <th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Readiness</th>
+  </tr>`;
+  tables.forEach(t => {
+    const iCount = (t.unsupported_features || []).length;
+    const pk = (t.pk_columns || []).join(', ') || '-';
+    const sugPk = (t.suggested_pk_columns || []).join(', ');
+    const pkDisplay = pk !== '-' ? pk : (sugPk ? `<span style="color:#F39C12;" title="Suggested PK (no primary key defined)">${sugPk} <span class="material-icons-outlined" style="font-size:11px; vertical-align:middle;">lightbulb</span></span>` : '<span style="color:#E74C3C;">None</span>');
+    const incr = t.incremental_column || '-';
+    const clk = (t.cluster_key_suggestion || []).join(', ') || '-';
+    const piSugs = t.pi_suggestions || [];
+    const piAccepted = piSugs.filter(p => p.accepted);
+    const piLabel = piAccepted.length ? piAccepted.map(p => p.column_name).join(', ') : '-';
+    const pi = piAccepted.length;
+    h += `<tr style="border-bottom:1px solid #E2E8F0;">
+      <td style="padding:7px 8px; font-weight:500;">${t.schema_name}.${t.table_name}</td>
+      <td style="padding:7px 8px; text-align:right;">${t.column_count || '-'}</td>
+      <td style="padding:7px 8px; text-align:right;">${(t.row_count||0).toLocaleString()}</td>
+      <td style="padding:7px 8px; text-align:right;">${t.size_mb ? t.size_mb.toFixed(2) : '-'}</td>
+      <td style="padding:7px 8px;"><code style="font-size:0.76rem; background:#FCEEF6; padding:2px 6px; border-radius:4px; color:#B01C87;">${pkDisplay}</code></td>
+      <td style="padding:7px 8px;"><code style="font-size:0.76rem; background:#FEF9E7; padding:2px 6px; border-radius:4px; color:#B7950B;">${incr}</code></td>
+      <td style="padding:7px 8px;"><code style="font-size:0.76rem; background:#F0FFF0; padding:2px 6px; border-radius:4px; color:#27AE60;">${clk}</code></td>
+      <td style="padding:7px 8px;">${pi ? '<code style="font-size:0.76rem; background:#FDE8E8; padding:2px 6px; border-radius:4px; color:#C0392B;" title="' + piLabel + '">' + pi + ' field' + (pi > 1 ? 's' : '') + ' <span class="material-icons-outlined" style="font-size:12px; vertical-align:middle;">shield</span></code>' : '<span style="color:#A0AEC0;">-</span>'}</td>
+      <td style="padding:7px 8px; text-align:center;">${flag(t.has_identity)}</td>
+      <td style="padding:7px 8px; text-align:center;">${flag(t.has_computed_columns)}</td>
+      <td style="padding:7px 8px; text-align:center;">${flag(t.has_triggers)}</td>
+      <td style="padding:7px 8px; text-align:center;">${flag(t.has_foreign_keys)}</td>
+      <td style="padding:7px 8px; text-align:center;">${t.index_count || '-'}</td>
+      <td style="padding:7px 8px; text-align:center;">${iCount ? '<span style="color:#E74C3C; font-weight:600;">' + iCount + '</span>' : '-'}</td>
+      <td style="padding:7px 8px; text-align:center;">${readinessBadge(t.readiness)}</td>
+    </tr>`;
+  });
+  h += '</table>';
+  document.getElementById('detailTable').innerHTML = h;
+}
+
+/* ── Generic object-group renderer (views, procs, functions, triggers, others) ── */
+function renderObjectGroup(containerId, items, showLines) {
+  const el = document.getElementById(containerId);
+  if (!items.length) { el.innerHTML = '<p style="color:#718096">None discovered in this source.</p>'; return; }
+  let h = '<table style="width:100%; border-collapse:collapse; font-size:0.82rem;">';
+  h += `<tr>
+    <th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Type</th>
+    <th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Schema.Name</th>`;
+  if (showLines) h += `<th style="text-align:right; padding:8px; border-bottom:2px solid #E2E8F0;">Lines</th>`;
+  h += `<th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Complexity</th>
+    <th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Issues</th>
+    <th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Readiness</th>
+  </tr>`;
+  items.forEach(o => {
+    const iCount = (o.issues || []).length;
+    h += `<tr style="border-bottom:1px solid #E2E8F0;">
+      <td style="padding:7px 8px;"><span style="font-size:0.75rem; text-transform:uppercase; font-weight:600; color:#718096;">${o.object_type}</span></td>
+      <td style="padding:7px 8px; font-weight:500;">${o.schema_name}.${o.object_name}</td>`;
+    if (showLines) h += `<td style="padding:7px 8px; text-align:right;">${o.line_count || '-'}</td>`;
+    h += `<td style="padding:7px 8px; text-align:center;"><span class="complexity-badge cx-${o.complexity}">${o.complexity}</span></td>
+      <td style="padding:7px 8px; text-align:center;">${iCount ? '<span style="color:#E74C3C; font-weight:600;">' + iCount + '</span>' : '-'}</td>
+      <td style="padding:7px 8px; text-align:center;">${readinessBadge(o.readiness)}</td>
+    </tr>`;
+  });
+  h += '</table>';
+  el.innerHTML = h;
+}
+
+/* ── All Issues tab ── */
+function renderIssues(issues) {
+  const el = document.getElementById('issuesTable');
+  if (!issues.length) { el.innerHTML = '<p style="color:#2ECC71; font-weight:500;">No compatibility issues found!</p>'; return; }
+
+  // severity filter
+  let h = '<div style="margin-bottom:12px;">';
+  h += '<select id="sevFilter" onchange="filterIssues()" style="padding:5px 10px; border-radius:6px; border:1px solid #E2E8F0; font-size:0.82rem;">';
+  h += '<option value="all">All severities</option><option value="blocker">Blocker</option><option value="error">Error</option>';
+  h += '<option value="warning">Warning</option><option value="info">Info</option></select>';
+  h += ' <span style="margin-left:12px; color:#718096; font-size:0.82rem;" id="issueFilterCount">' + issues.length + ' issues</span></div>';
+
+  h += '<table id="issuesTbl" style="width:100%; border-collapse:collapse; font-size:0.82rem;">';
+  h += `<tr><th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Severity</th>
+    <th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Feature</th>
+    <th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Object</th>
+    <th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Description</th>
+    <th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Recommendation</th></tr>`;
+  issues.forEach(i => {
+    const sev = (i.severity || 'info').toLowerCase();
+    const color = sev === 'blocker' ? '#8E44AD' : sev === 'error' ? '#E74C3C' : sev === 'warning' ? '#F39C12' : '#D30E8C';
+    h += `<tr class="issue-row" data-sev="${sev}" style="border-bottom:1px solid #E2E8F0;">
+      <td style="padding:7px 8px;"><span style="color:${color}; font-weight:600; text-transform:uppercase; font-size:0.73rem;">${sev}</span></td>
+      <td style="padding:7px 8px;">${i.feature_name || '-'}</td>
+      <td style="padding:7px 8px; font-weight:500; max-width:220px; word-break:break-all;">${i.source_object || '-'}</td>
+      <td style="padding:7px 8px;">${i.description || ''}</td>
+      <td style="padding:7px 8px; color:#718096;">${i.recommendation || '-'}</td>
+    </tr>`;
+  });
+  h += '</table>';
+  el.innerHTML = h;
+}
+
+function filterIssues() {
+  const f = document.getElementById('sevFilter').value;
+  let vis = 0;
+  document.querySelectorAll('.issue-row').forEach(r => {
+    const show = f === 'all' || r.dataset.sev === f;
+    r.style.display = show ? '' : 'none';
+    if (show) vis++;
+  });
+  document.getElementById('issueFilterCount').textContent = vis + ' issues';
+}
+
+/* ── PI Columns tab ── */
+let _piUpdates = {};  // track accept/reject changes keyed by "schema.table.column"
+function renderPIColumns(tables) {
+  const el = document.getElementById('piTable');
+  _piUpdates = {};
+  // Collect all PI suggestions across tables
+  let allPi = [];
+  tables.forEach(t => {
+    (t.pi_suggestions || []).forEach(p => {
+      allPi.push({ schema: t.schema_name, table: t.table_name, ...p });
+    });
+  });
+  if (!allPi.length) {
+    el.innerHTML = '<p style="color:#2ECC71; font-weight:500;">No PI columns detected in this source.</p>';
+    document.getElementById('savePiBtn').style.display = 'none';
+    // Update tab badge
+    const piTab = document.querySelector('.tab-btn[data-tab="pi"]');
+    if (piTab) piTab.innerHTML = '<span class="material-icons-outlined" style="font-size:14px; vertical-align:middle;">shield</span> PI Columns';
+    return;
+  }
+
+  document.getElementById('savePiBtn').style.display = 'inline-flex';
+  const piTab = document.querySelector('.tab-btn[data-tab="pi"]');
+  if (piTab) piTab.innerHTML = `<span class="material-icons-outlined" style="font-size:14px; vertical-align:middle;">shield</span> PI Columns <span style="background:#E74C3C; color:#fff; border-radius:50%; padding:1px 6px; font-size:0.68rem; margin-left:4px;">${allPi.length}</span>`;
+
+  let h = '<table style="width:100%; border-collapse:collapse; font-size:0.82rem;">';
+  h += `<tr>
+    <th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Schema.Table</th>
+    <th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Column</th>
+    <th style="text-align:left; padding:8px; border-bottom:2px solid #E2E8F0;">Reason</th>
+    <th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Accept</th>
+    <th style="text-align:center; padding:8px; border-bottom:2px solid #E2E8F0;">Action</th>
+  </tr>`;
+
+  allPi.forEach((p, idx) => {
+    const key = `${p.schema}.${p.table}.${p.column_name}`;
+    const checked = p.accepted ? 'checked' : '';
+    const reasonColor = p.reason.includes('Credential') ? '#8E44AD' : p.reason.includes('Financial') ? '#E67E22' : '#E74C3C';
+    h += `<tr style="border-bottom:1px solid #E2E8F0;" id="pi-row-${idx}">
+      <td style="padding:7px 8px; font-weight:500;">${p.schema}.${p.table}</td>
+      <td style="padding:7px 8px;">
+        <code style="font-size:0.78rem; background:#FDE8E8; padding:2px 8px; border-radius:4px; color:#C0392B;">${p.column_name}</code>
+      </td>
+      <td style="padding:7px 8px;">
+        <span style="color:${reasonColor}; font-weight:500; font-size:0.78rem;">
+          <span class="material-icons-outlined" style="font-size:13px; vertical-align:middle;">warning</span> ${p.reason}
+        </span>
+      </td>
+      <td style="padding:7px 8px; text-align:center;">
+        <label class="switch" style="transform:scale(0.8);">
+          <input type="checkbox" ${checked} onchange="togglePI('${key}', '${p.schema}', '${p.table}', '${p.column_name}', this.checked)">
+          <span class="slider"></span>
+        </label>
+      </td>
+      <td style="padding:7px 8px; text-align:center;">
+        <span style="font-size:0.75rem; font-weight:600; padding:2px 8px; border-radius:10px; ${p.accepted ? 'background:#D5F5E3; color:#27AE60;' : 'background:#FDE8E8; color:#E74C3C;'}" id="pi-status-${idx}">
+          ${p.accepted ? 'ACCEPTED' : 'REJECTED'}
+        </span>
+      </td>
+    </tr>`;
+  });
+  h += '</table>';
+
+  // Summary bar
+  const accepted = allPi.filter(p => p.accepted).length;
+  const rejected = allPi.length - accepted;
+  h += `<div style="margin-top:14px; padding:12px; background:#F7FAFC; border-radius:8px; display:flex; gap:20px; align-items:center; font-size:0.82rem;">
+    <span style="font-weight:600;">Summary:</span>
+    <span style="color:#27AE60; font-weight:600;">${accepted} accepted</span>
+    <span style="color:#E74C3C; font-weight:600;">${rejected} rejected</span>
+    <span style="color:#718096;">of ${allPi.length} PI columns detected</span>
+  </div>`;
+
+  el.innerHTML = h;
+}
+
+function togglePI(key, schema, table, column, accepted) {
+  _piUpdates[key] = { schema_name: schema, table_name: table, column_name: column, accepted: accepted };
+  // Update inline status badge
+  const allPi = [];
+  (_assessData?.tables || []).forEach(t => {
+    (t.pi_suggestions || []).forEach(p => allPi.push({ schema: t.schema_name, table: t.table_name, ...p }));
+  });
+  const idx = allPi.findIndex(p => `${p.schema}.${p.table}.${p.column_name}` === key);
+  if (idx >= 0) {
+    allPi[idx].accepted = accepted;
+    const badge = document.getElementById(`pi-status-${idx}`);
+    if (badge) {
+      badge.textContent = accepted ? 'ACCEPTED' : 'REJECTED';
+      badge.style.background = accepted ? '#D5F5E3' : '#FDE8E8';
+      badge.style.color = accepted ? '#27AE60' : '#E74C3C';
+    }
+  }
+}
+
+async function savePIUpdates() {
+  const el = document.getElementById('piSaveStatus');
+  const updates = Object.values(_piUpdates);
+  if (!updates.length) {
+    el.innerHTML = '<span style="color:#F39C12">No changes to save.</span>';
+    return;
+  }
+  const sid = document.getElementById('srcSelect').value;
+  el.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Saving to Snowflake…</span>';
+  try {
+    const r = await fetch(`${API}/assessment/${CID}/${sid}/pi-columns`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(updates)
+    });
+    if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(parseError(e)); }
+    const d = await r.json();
+    el.innerHTML = `<span style="color:#2ECC71">&#10003; ${d.message}</span>`;
+    _piUpdates = {};
+  } catch (e) {
+    el.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
+  }
+}
+
+/* ── Helpers ── */
+function flag(v) { return v ? '<span style="color:#F39C12;">&#9679;</span>' : '<span style="color:#CBD5E0;">-</span>'; }
+
+function readinessBadge(rd) {
+  const cfg = {
+    ready: { color:'#2ECC71', icon:'&#10003;', label:'Ready' },
+    needs_review: { color:'#F39C12', icon:'&#9888;', label:'Review' },
+    blocked: { color:'#E74C3C', icon:'&#10007;', label:'Blocked' }
+  };
+  const c = cfg[rd] || cfg.ready;
+  return `<span style="color:${c.color}; font-weight:600; font-size:0.78rem;">${c.icon} ${c.label}</span>`;
+}
+</script>
+{% endif %}
+{% endblock %}
