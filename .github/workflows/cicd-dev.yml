@@ -109,18 +109,17 @@ jobs:
           echo "Web app now set to: $deployed"
           [[ "$deployed" == *"${{ steps.tag.outputs.tag }}" ]]
 
-      - name: Smoke test (site answers via Entra sign-in)
+      - name: Smoke test (health endpoint)
         run: |
-          # The site sits behind Microsoft Entra sign-in, so a healthy app answers a
-          # browser request with a redirect to login (302) and an API call with 401.
-          for i in $(seq 1 30); do
-            code=$(curl -s -o /dev/null -w '%{http_code}' -H 'Accept: text/html' \
-                   https://insight-sync2fab.azurewebsites.net/ || true)
-            echo "attempt $i: HTTP $code"
-            if [[ "$code" == "302" || "$code" == "200" ]]; then exit 0; fi
+          # /api/health is the only path excluded from Entra sign-in; it answers
+          # {"status":"ok"} once the app container is up. Everything else needs sign-in.
+          for i in $(seq 1 36); do
+            body=$(curl -s --max-time 30 https://insight-sync2fab.azurewebsites.net/api/health || true)
+            echo "attempt $i: $body"
+            if [[ "$body" == *'"status":"ok"'* ]]; then exit 0; fi
             sleep 10
           done
-          echo "Site did not come up in time"; exit 1
+          echo "::error::App did not report healthy in time"; exit 1
 
       - name: Summary
         if: always()
