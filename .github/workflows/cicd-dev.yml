@@ -4,9 +4,7 @@
 #                            deploy it to the dev web app and check the site responds.
 #
 # Azure sign-in uses OpenID Connect (federated credential on the
-# "Insight-Sync2fab-GitHub-CICD" app registration) - no passwords are stored.
-# Needs these Actions secrets (or variables), at repository level or in the "dev" environment:
-#   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_RESOURCE_GROUP
+# "Insight-Sync2fab-GitHub-CICD" app registration) - no passwords or secrets are stored.
 name: CI/CD (dev)
 
 on:
@@ -64,32 +62,22 @@ jobs:
       name: dev
       url: https://insight-sync2fab.azurewebsites.net
     env:
-      # Accept the values either as secrets (preferred) or as variables.
-      RESOURCE_GROUP: ${{ secrets.AZURE_RESOURCE_GROUP || vars.AZURE_RESOURCE_GROUP }}
+      # Dev environment identifiers. These are IDs, not credentials: Azure only
+      # trusts this repo's "dev" environment (OIDC), and the identity can only
+      # build in the registry and update this one web app.
+      AZURE_CLIENT_ID: bcc7a0a7-05b3-4d2e-84c4-169e26a54f66
+      AZURE_TENANT_ID: 6c637512-c417-4e78-9d62-b61258e4b619
+      AZURE_SUBSCRIPTION_ID: 15ea86a2-d638-44be-a600-6dc6321ccd08
+      RESOURCE_GROUP: rg-westus3-t1-services-sandbox-Rakesh-001
     steps:
-      - name: Check Azure settings are present
-        env:
-          HAS_CLIENT: ${{ (secrets.AZURE_CLIENT_ID || vars.AZURE_CLIENT_ID) != '' }}
-          HAS_TENANT: ${{ (secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID) != '' }}
-          HAS_SUB: ${{ (secrets.AZURE_SUBSCRIPTION_ID || vars.AZURE_SUBSCRIPTION_ID) != '' }}
-        run: |
-          echo "AZURE_CLIENT_ID set: $HAS_CLIENT"
-          echo "AZURE_TENANT_ID set: $HAS_TENANT"
-          echo "AZURE_SUBSCRIPTION_ID set: $HAS_SUB"
-          echo "AZURE_RESOURCE_GROUP set: $([[ -n "$RESOURCE_GROUP" ]] && echo true || echo false)"
-          if [[ "$HAS_CLIENT$HAS_TENANT$HAS_SUB" != "truetruetrue" || -z "$RESOURCE_GROUP" ]]; then
-            echo "::error::Missing Azure settings. Add them under Settings > Secrets and variables > Actions (repository or 'dev' environment)."
-            exit 1
-          fi
-
       - uses: actions/checkout@v4
 
       - name: Azure login (OIDC)
         uses: azure/login@v2
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID || vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID || vars.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
 
       - name: Set image tag
         id: tag
