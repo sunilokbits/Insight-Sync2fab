@@ -5,7 +5,7 @@
 #
 # Azure sign-in uses OpenID Connect (federated credential on the
 # "Insight-Sync2fab-GitHub-CICD" app registration) - no passwords are stored.
-# The GitHub environment "dev" must have these secrets:
+# Needs these Actions secrets (or variables), at repository level or in the "dev" environment:
 #   AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_SUBSCRIPTION_ID, AZURE_RESOURCE_GROUP
 name: CI/CD (dev)
 
@@ -61,15 +61,33 @@ jobs:
     environment:
       name: dev
       url: https://insight-sync2fab.azurewebsites.net
+    env:
+      # Accept the values either as secrets (preferred) or as variables.
+      RESOURCE_GROUP: ${{ secrets.AZURE_RESOURCE_GROUP || vars.AZURE_RESOURCE_GROUP }}
     steps:
+      - name: Check Azure settings are present
+        env:
+          HAS_CLIENT: ${{ (secrets.AZURE_CLIENT_ID || vars.AZURE_CLIENT_ID) != '' }}
+          HAS_TENANT: ${{ (secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID) != '' }}
+          HAS_SUB: ${{ (secrets.AZURE_SUBSCRIPTION_ID || vars.AZURE_SUBSCRIPTION_ID) != '' }}
+        run: |
+          echo "AZURE_CLIENT_ID set: $HAS_CLIENT"
+          echo "AZURE_TENANT_ID set: $HAS_TENANT"
+          echo "AZURE_SUBSCRIPTION_ID set: $HAS_SUB"
+          echo "AZURE_RESOURCE_GROUP set: $([[ -n "$RESOURCE_GROUP" ]] && echo true || echo false)"
+          if [[ "$HAS_CLIENT$HAS_TENANT$HAS_SUB" != "truetruetrue" || -z "$RESOURCE_GROUP" ]]; then
+            echo "::error::Missing Azure settings. Add them under Settings > Secrets and variables > Actions (repository or 'dev' environment)."
+            exit 1
+          fi
+
       - uses: actions/checkout@v4
 
       - name: Azure login (OIDC)
         uses: azure/login@v2
         with:
-          client-id: ${{ secrets.AZURE_CLIENT_ID }}
-          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
-          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ secrets.AZURE_CLIENT_ID || vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID || vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID || vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: Set image tag
         id: tag
@@ -88,12 +106,12 @@ jobs:
       - name: Deploy image to web app
         run: |
           az webapp config set \
-            --resource-group "${{ secrets.AZURE_RESOURCE_GROUP }}" \
+            --resource-group "$RESOURCE_GROUP" \
             --name "$WEBAPP_NAME" \
             --linux-fx-version "DOCKER|$ACR_NAME.azurecr.io/$IMAGE_NAME:${{ steps.tag.outputs.tag }}" \
             --output none
           deployed=$(az webapp config show \
-            --resource-group "${{ secrets.AZURE_RESOURCE_GROUP }}" \
+            --resource-group "$RESOURCE_GROUP" \
             --name "$WEBAPP_NAME" --query linuxFxVersion -o tsv)
           echo "Web app now set to: $deployed"
           [[ "$deployed" == *"${{ steps.tag.outputs.tag }}" ]]
