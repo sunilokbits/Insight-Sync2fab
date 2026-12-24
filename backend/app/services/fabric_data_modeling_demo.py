@@ -29,7 +29,8 @@ from pathlib import Path
 DEMO_TAG = "demo"
 DEMO_SILVER = "SILVER_DEMO"
 DEMO_GOLD = "GOLD_DEMO"
-DEMO_SCHEMAS = (DEMO_SILVER, DEMO_GOLD)
+DEMO_AI_GOLD = "GOLD_AI_DEMO"  # Gold schema for AI designs built from the demo Silver tables
+DEMO_SCHEMAS = (DEMO_SILVER, DEMO_GOLD, DEMO_AI_GOLD)
 
 _DB_LOCK = threading.Lock()
 
@@ -48,28 +49,44 @@ SILVER_TABLES: dict[str, dict] = {
     "customers": {
         "columns": [("customer_id", "INT"), ("first_name", "VARCHAR(50)"), ("last_name", "VARCHAR(50)"),
                     ("email", "VARCHAR(120)"), ("city", "VARCHAR(60)"), ("country", "VARCHAR(60)"),
-                    ("signup_date", "DATE"), ("is_active", "BIT")],
+                    ("signup_date", "DATE"), ("is_active", "BIT"), ("country_code", "VARCHAR(2)")],
         "rows": [
-            (1, "Aarav", "Sharma", "aarav.sharma@example.com", "Mumbai", "India", "2024-03-14", 1),
-            (2, "Emma", "Johnson", "emma.j@example.com", "Seattle", "United States", "2024-07-02", 1),
-            (3, "Liam", "Brown", "liam.brown@example.com", "London", "United Kingdom", "2025-01-20", 1),
-            (4, "Priya", "Patel", "priya.p@example.com", "Bengaluru", "India", "2025-02-11", 1),
-            (5, "Noah", "Garcia", "noah.g@example.com", "Madrid", "Spain", "2023-11-30", 0),
-            (6, "Sofia", "Rossi", "sofia.rossi@example.com", "Milan", "Italy", "2025-05-08", 1),
-            (7, "Lucas", "Martin", "lucas.m@example.com", "Paris", "France", "2024-09-17", 1),
-            (8, "Mia", "Chen", "mia.chen@example.com", "Singapore", "Singapore", "2025-06-25", 1),
+            (1, "Aarav", "Sharma", "aarav.sharma@example.com", "Mumbai", "India", "2024-03-14", 1, "IN"),
+            (2, "Emma", "Johnson", "emma.j@example.com", "Seattle", "United States", "2024-07-02", 1, "US"),
+            (3, "Liam", "Brown", "liam.brown@example.com", "London", "United Kingdom", "2025-01-20", 1, "GB"),
+            (4, "Priya", "Patel", "priya.p@example.com", "Bengaluru", "India", "2025-02-11", 1, "IN"),
+            (5, "Noah", "Garcia", "noah.g@example.com", "Madrid", "Spain", "2023-11-30", 0, "ES"),
+            (6, "Sofia", "Rossi", "sofia.rossi@example.com", "Milan", "Italy", "2025-05-08", 1, "IT"),
+            (7, "Lucas", "Martin", "lucas.m@example.com", "Paris", "France", "2024-09-17", 1, "FR"),
+            (8, "Mia", "Chen", "mia.chen@example.com", "Singapore", "Singapore", "2025-06-25", 1, "SG"),
         ],
     },
     "products": {
         "columns": [("product_id", "INT"), ("product_name", "VARCHAR(80)"), ("category", "VARCHAR(40)"),
-                    ("unit_cost", "DECIMAL(10,2)"), ("list_price", "DECIMAL(10,2)")],
+                    ("unit_cost", "DECIMAL(10,2)"), ("list_price", "DECIMAL(10,2)"), ("category_id", "INT")],
         "rows": [
-            (101, "Surface Laptop 7", "Laptops", 820.00, 1199.00),
-            (102, "ThinkPad X1 Carbon", "Laptops", 1010.00, 1549.00),
-            (103, "Dell UltraSharp 27", "Monitors", 290.00, 459.00),
-            (104, "Logitech MX Keys", "Accessories", 52.00, 109.00),
-            (105, "Jabra Evolve2 65", "Audio", 110.00, 229.00),
-            (106, "Azure Support Plan (1 yr)", "Services", 400.00, 900.00),
+            (101, "Surface Laptop 7", "Laptops", 820.00, 1199.00, 10),
+            (102, "ThinkPad X1 Carbon", "Laptops", 1010.00, 1549.00, 10),
+            (103, "Dell UltraSharp 27", "Monitors", 290.00, 459.00, 20),
+            (104, "Logitech MX Keys", "Accessories", 52.00, 109.00, 30),
+            (105, "Jabra Evolve2 65", "Audio", 110.00, 229.00, 40),
+            (106, "Azure Support Plan (1 yr)", "Services", 400.00, 900.00, 50),
+        ],
+    },
+    # Lookup tables: products -> categories and customers -> countries form
+    # dimension hierarchies (flattened in a star design, kept in a snowflake).
+    "categories": {
+        "columns": [("category_id", "INT"), ("category_name", "VARCHAR(40)"), ("department", "VARCHAR(40)")],
+        "rows": [
+            (10, "Laptops", "Devices"), (20, "Monitors", "Devices"), (30, "Accessories", "Peripherals"),
+            (40, "Audio", "Peripherals"), (50, "Services", "Services"),
+        ],
+    },
+    "countries": {
+        "columns": [("country_code", "VARCHAR(2)"), ("country_name", "VARCHAR(60)"), ("region", "VARCHAR(20)")],
+        "rows": [
+            ("IN", "India", "APAC"), ("US", "United States", "AMER"), ("GB", "United Kingdom", "EMEA"),
+            ("ES", "Spain", "EMEA"), ("IT", "Italy", "EMEA"), ("FR", "France", "EMEA"), ("SG", "Singapore", "APAC"),
         ],
     },
     "orders": {
@@ -310,8 +327,23 @@ def reset_sandbox() -> None:
             cx.close()
 
 
+def _sandbox_current() -> bool:
+    """True when the sandbox has every sample Silver table with its current columns."""
+    with _DB_LOCK:
+        cx = connect()
+        try:
+            for name, spec in SILVER_TABLES.items():
+                cols = [r[1] for r in cx.execute(f"PRAGMA table_info([{DEMO_SILVER}__{name}])")]
+                if cols != [c for c, _ in spec["columns"]]:
+                    return False
+            return True
+        finally:
+            cx.close()
+
+
 def ensure_sandbox() -> None:
-    if not sandbox_path().exists():
+    # Rebuild a missing sandbox, or one created by an older version of the sample data.
+    if not sandbox_path().exists() or not _sandbox_current():
         reset_sandbox()
 
 

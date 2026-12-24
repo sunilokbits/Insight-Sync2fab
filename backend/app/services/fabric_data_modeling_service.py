@@ -18,6 +18,7 @@ import logging
 import os
 import re
 import threading
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -29,6 +30,9 @@ from app.models.data_modeling_model import (
     GoldTableModel, ModelSummary, PreviewSQL, RelationshipDef, UpdateModelRequest,
     CreateTestCaseRequest, TestCase, TestCaseStatus, TestRuleType,
 )
+from pydantic import ValidationError
+
+from app.services import fabric_data_model_designer as designer
 from app.services import fabric_data_modeling_demo as demo
 from app.services.client_service import ClientService
 from app.services import keyvault_service
@@ -68,7 +72,14 @@ def _save(models: dict[str, GoldTableModel], tests: dict[str, TestCase]) -> None
             "test_cases": {k: t.model_dump(mode="json") for k, t in tests.items()}}
     tmp = p.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    os.replace(tmp, p)
+    for attempt in range(10):
+        try:
+            os.replace(tmp, p)
+            return
+        except PermissionError:  # Windows: a reader (or virus scanner) briefly holds the file
+            if attempt == 9:
+                raise
+            time.sleep(0.05 * (attempt + 1))
 
 
 def is_demo(m: GoldTableModel) -> bool:
@@ -105,6 +116,73 @@ def tsql_type(data_type: str, precision: Optional[int] = None, scale: Optional[i
     return t
 
 
+# ── Validation helpers ───────────────────────────────────────────
+
+_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,127}$")
+_TWO_PART = re.compile(r"^\[?[A-Za-z_][A-Za-z0-9_]*\]?\.\[?[A-Za-z_][A-Za-z0-9_ ]*\]?$")
+_RESERVED = {
+    "ADD", "ALL", "ALTER", "AND", "ANY", "AS", "ASC", "BEGIN", "BETWEEN", "BY", "CASE", "CHECK", "COLUMN",
+    "CONSTRAINT", "CREATE", "CROSS", "CURRENT", "DATABASE", "DEFAULT", "DELETE", "DESC", "DISTINCT", "DROP",
+    "ELSE", "END", "EXEC", "EXISTS", "FOREIGN", "FROM", "FULL", "FUNCTION", "GROUP", "HAVING", "IN", "INDEX",
+    "INNER", "INSERT", "INTO", "IS", "JOIN", "KEY", "LEFT", "LIKE", "NOT", "NULL", "OF", "ON", "OR", "ORDER",
+    "OUTER", "PERCENT", "PRIMARY", "PROCEDURE", "REFERENCES", "RIGHT", "SELECT", "SET", "TABLE", "THEN", "TO",
+    "TOP", "UNION", "UNIQUE", "UPDATE", "USER", "VALUES", "VIEW", "WHEN", "WHERE", "WITH",
+}
+_FORBIDDEN_SQL = re.compile(r";|--|/\*|\b(SELECT|INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|EXEC|EXECUTE|MERGE|TRUNCATE|GRANT)\b",
+                            re.IGNORECASE)
+_NUMERIC_TYPES = {"INTEGER", "INT", "BIGINT", "DECIMAL", "NUMBER", "NUMERIC", "FLOAT", "DOUBLE", "REAL"}
+
+
+def _balanced(expr: str) -> bool:
+    depth, quote = 0, False
+    for ch in expr:
+        if ch == "'":
+            quote = not quote
+        elif not quote and ch == "(":
+            depth += 1
+        elif not quote and ch == ")":
+            depth -= 1
+            if depth < 0:
+                return False
+    return depth == 0 and not quote
+
+
+def _check_expression_problem(expr: str, columns: list[str]) -> Optional[str]:
+    """Why a CHECK expression is unusable, or None. CHECKs run as `WHERE NOT (<expr>)`."""
+    e = (expr or "").strip()
+    if not e:
+        return "empty expression."
+    if _FORBIDDEN_SQL.search(e):
+        return "only a boolean condition is allowed (no statements, ';' or comments)."
+    if not _balanced(e):
+        return "unbalanced parentheses or quotes."
+    refs = re.findall(r"\[([^\]]+)\]", e)
+    if not refs:
+        return "reference the column in brackets, e.g. [QUANTITY] >= 0."
+    unknown = [r for r in refs if r not in columns]
+    if unknown:
+        return f"unknown column(s): {', '.join(unknown)}."
+    if not re.search(r"(<>|!=|<=|>=|=|<|>|\bIN\b|\bBETWEEN\b|\bLIKE\b|\bIS\b)", e, re.IGNORECASE):
+        return "must be a comparison, e.g. [QUANTITY] >= 0 or [STATUS] IN ('A','B')."
+    return None
+
+
+def _default_problem(value: str, data_type: str) -> Optional[str]:
+    v = str(value).strip()
+    if _FORBIDDEN_SQL.search(v) or not _balanced(v):
+        return "must be a literal or a simple function such as GETDATE()."
+    if v.upper() in ("NULL",):
+        return None
+    if data_type in _NUMERIC_TYPES and not re.fullmatch(r"-?\d+(\.\d+)?", v):
+        return f"'{v}' is not a number."
+    if data_type == "BOOLEAN" and v not in ("0", "1"):
+        return "use 0 or 1 for a BOOLEAN default."
+    if data_type in ("VARCHAR", "STRING", "TEXT", "CHAR", "DATE") and not (v.startswith("'") and v.endswith("'")) \
+            and not re.fullmatch(r"[A-Za-z_]+\(\)", v):
+        return "quote text and date defaults, e.g. 'Unknown'."
+    return None
+
+
 class FabricDataModelingService:
     def __init__(self, client_service: Optional[ClientService] = None):
         self._clients = client_service or ClientService()
@@ -139,9 +217,9 @@ class FabricDataModelingService:
         return any(is_demo(m) for m in models.values())
 
     # ── Catalog (browse Silver Lakehouse Delta tables) ────
-    def get_catalog(self, client_id: str) -> CatalogResponse:
+    def get_catalog(self, client_id: str, include_demo: bool = False) -> CatalogResponse:
         """Browse the SILVER Lakehouse — the source layer for Gold models.
-        Demo sample tables are listed too while the demo is loaded."""
+        Demo sample tables are listed too while the demo is loaded (or when asked)."""
         databases, tables = [], []
         try:
             conn = self._fabric_conn(client_id)
@@ -153,7 +231,7 @@ class FabricDataModelingService:
                            for t in listing.get("tables", [])]
         except Exception as exc:  # noqa: BLE001 - catalog must never break the page
             logger.info("Silver catalog unavailable: %s", exc)
-        if self._has_demo():
+        if include_demo or self._has_demo():
             databases.append(demo.DEMO_SILVER)
             tables += [CatalogTable(database=demo.DEMO_SILVER, schema_name=demo.DEMO_SILVER,
                                     table_name=t["table_name"], row_count=t["row_count"])
@@ -245,6 +323,9 @@ class FabricDataModelingService:
                 value = f"STRING_AGG({value}, ', ')"
             elif agg:
                 value = f"{agg}({value})"
+            elif col.default_value not in (None, ""):
+                # Fabric Warehouse has no DEFAULT constraints: apply the default in the load.
+                value = f"COALESCE({value}, {col.default_value})"
             select_parts.append(f"  {value} AS [{col.name}]")
         sql = "SELECT\n" + ",\n".join(select_parts)
         sql += f"\nFROM {m.source_tables[0]}"
@@ -262,28 +343,57 @@ class FabricDataModelingService:
             sql += "\nGROUP BY " + ",\n  ".join(grp(c) for c in m.group_by_columns)
         return sql
 
-    def _build_ddl(self, m: GoldTableModel) -> str:
+    @staticmethod
+    def _constraint_name(prefix: str, *parts: str) -> str:
+        return re.sub(r"[^0-9A-Za-z_]", "_", "_".join((prefix, *parts)))[:128]
+
+    def _ddl_parts(self, m: GoldTableModel) -> tuple[str, list[tuple[str, str]], list[str]]:
+        """(CREATE statement, [(kind, constraint statement)], comment notes).
+
+        Fabric Warehouse supports PRIMARY KEY / UNIQUE / FOREIGN KEY only as
+        NOT ENFORCED constraints, and has no CHECK or DEFAULT. CHECK and UNIQUE
+        are verified by data-quality tests; DEFAULT is applied in the load."""
         if m.model_type.value in _VIEW_TYPES:
             if not m.source_tables or not m.columns:
-                return f"-- Add source tables and columns to generate the view [{m.schema_name}].[{m.name}]"
-            return f"CREATE VIEW [{m.schema_name}].[{m.name}] AS\n{self._select_sql(m)};"
-        col_lines, notes, pk_cols = [], [], []
+                return f"-- Add source tables and columns to generate the view [{m.schema_name}].[{m.name}]", [], []
+            return f"CREATE VIEW [{m.schema_name}].[{m.name}] AS\n{self._select_sql(m)};", [], []
+        fq = f"[{m.schema_name}].[{m.name}]"
+        col_lines, notes, cons = [], [], []
+        pk_cols = [c.name for c in m.columns if c.is_primary_key]
         for col in m.columns:
             s = f"  [{col.name}] {tsql_type(col.data_type, col.precision, col.scale)}"
             if not col.nullable or col.is_primary_key:
                 s += " NOT NULL"
             col_lines.append(s)
-            if col.default_value:
-                notes.append(f"-- Default for [{col.name}]: {col.default_value} (Fabric Warehouse has no DEFAULT constraints; set it in the load)")
-            if col.is_primary_key:
-                pk_cols.append(f"[{col.name}]")
-            if col.is_foreign_key and col.fk_references:
-                notes.append(f"-- [{col.name}] references {col.fk_references}")
-        ddl = f"CREATE TABLE [{m.schema_name}].[{m.name}] (\n" + ",\n".join(col_lines) + "\n);"
+            if col.default_value not in (None, ""):
+                notes.append(f"-- DEFAULT {col.default_value} for [{col.name}] is applied in the load (COALESCE).")
+            if col.check_constraint:
+                notes.append(f"-- CHECK ({col.check_constraint}) is verified by a data-quality test "
+                             "(Fabric Warehouse has no CHECK constraints).")
+        create = f"CREATE TABLE {fq} (\n" + ",\n".join(col_lines) + "\n);"
         if pk_cols:
-            notes.insert(0, f"-- Primary key: {', '.join(pk_cols)} (Fabric Warehouse PKs are NOT ENFORCED; "
-                            f"add with ALTER TABLE ... ADD CONSTRAINT ... PRIMARY KEY NONCLUSTERED (...) NOT ENFORCED)")
-        return ddl + ("\n\n" + "\n".join(notes) if notes else "")
+            cons.append(("pk", f"ALTER TABLE {fq} ADD CONSTRAINT [{self._constraint_name('PK', m.name)}] "
+                               f"PRIMARY KEY NONCLUSTERED ({', '.join(f'[{c}]' for c in pk_cols)}) NOT ENFORCED;"))
+        for col in m.columns:
+            if col.is_unique and not (col.is_primary_key and len(pk_cols) == 1):
+                cons.append(("unique", f"ALTER TABLE {fq} ADD CONSTRAINT [{self._constraint_name('UQ', m.name, col.name)}] "
+                                       f"UNIQUE NONCLUSTERED ([{col.name}]) NOT ENFORCED;"))
+        for col in m.columns:
+            ref = (col.fk_references or "").split(".")
+            if col.is_foreign_key and len(ref) >= 3:
+                cons.append(("fk", f"ALTER TABLE {fq} ADD CONSTRAINT [{self._constraint_name('FK', m.name, col.name)}] "
+                                   f"FOREIGN KEY ([{col.name}]) REFERENCES [{ref[-3]}].[{ref[-2]}] ([{ref[-1]}]) NOT ENFORCED;"))
+        return create, cons, notes
+
+    def _build_ddl(self, m: GoldTableModel, constraints: bool = True) -> str:
+        create, cons, notes = self._ddl_parts(m)
+        out = create
+        if constraints and cons:
+            out += "\n\n-- Constraints (NOT ENFORCED: used by the query optimizer and semantic models)\n"
+            out += "\n".join(stmt for _, stmt in cons)
+        if notes:
+            out += "\n\n" + "\n".join(notes)
+        return out
 
     def _build_dml(self, m: GoldTableModel) -> str:
         if m.model_type.value in _VIEW_TYPES:
@@ -312,14 +422,64 @@ class FabricDataModelingService:
             issues.append({"level": level, "message": msg})
 
         names = [c.name for c in m.columns]
+        mt = m.model_type.value
+        is_view = mt in _VIEW_TYPES
+        if not _IDENT.match(m.name or ""):
+            add("error", f"Model name '{m.name}' is not a valid identifier (letters, digits, _; max 128; not starting with a digit).")
+        if not _IDENT.match(m.schema_name or ""):
+            add("error", f"Schema '{m.schema_name}' is not a valid identifier.")
         if not m.columns:
             add("error", "No columns defined.")
-        dupes = sorted({n for n in names if names.count(n) > 1})
+        upper = [n.upper() for n in names]
+        dupes = sorted({n for n in upper if upper.count(n) > 1})
         if dupes:
-            add("error", f"Duplicate column names: {', '.join(dupes)}.")
+            add("error", f"Duplicate column names (case-insensitive): {', '.join(dupes)}.")
+        if len(m.columns) > 1024:
+            add("error", "A Fabric Warehouse table can have at most 1024 columns.")
         if not m.source_tables:
             add("error", "No source table.")
-        mt = m.model_type.value
+        for st in m.source_tables:
+            if not _TWO_PART.match(st):
+                add("error", f"Source table '{st}' must be SCHEMA.TABLE.")
+        for c in m.columns:
+            label = f"[{c.name}]"
+            if not _IDENT.match(c.name or ""):
+                add("error", f"Column name '{c.name}' is not a valid identifier.")
+            elif c.name.upper() in _RESERVED:
+                add("warning", f"{label} is a T-SQL reserved word; it works bracket-quoted but is awkward to query.")
+            dt = (c.data_type or "").upper()
+            if dt in ("DECIMAL", "NUMBER", "NUMERIC"):
+                p = c.precision or (38 if dt == "NUMBER" else 18)
+                s = c.scale if c.scale is not None else (0 if dt == "NUMBER" else 2)
+                if not 1 <= p <= 38:
+                    add("error", f"{label}: DECIMAL precision must be 1-38 (got {p}).")
+                if not 0 <= s <= p:
+                    add("error", f"{label}: DECIMAL scale must be between 0 and the precision (got {s}).")
+            if dt in ("VARCHAR", "STRING", "TEXT", "CHAR") and c.precision is not None and not 1 <= c.precision <= 8000:
+                add("error", f"{label}: VARCHAR length must be 1-8000 (got {c.precision}).")
+            if c.is_primary_key and c.aggregation:
+                add("error", f"{label}: a primary key column cannot be aggregated.")
+            if is_view and (c.is_primary_key or c.is_unique or c.check_constraint):
+                add("warning", f"{label}: constraints are ignored on views.")
+            if c.check_constraint:
+                err = _check_expression_problem(c.check_constraint, names)
+                if err:
+                    add("error", f"{label} CHECK: {err}")
+            if c.default_value not in (None, ""):
+                err = _default_problem(c.default_value, dt)
+                if err:
+                    add("error", f"{label} DEFAULT: {err}")
+                if c.aggregation:
+                    add("warning", f"{label}: DEFAULT is ignored for aggregated columns.")
+            if c.source_expression and re.search(r";|--|/\*", c.source_expression):
+                add("error", f"{label}: the source expression may not contain ';' or comments.")
+            if not c.source_expression and not is_view:
+                add("warning", f"{label} has no source expression - it is loaded as [{c.name}] from the source.")
+        for g in m.group_by_columns:
+            if g not in names:
+                add("error", f"GROUP BY column [{g}] is not a column of the model.")
+        if mt == "fact" and not any(c.is_primary_key for c in m.columns):
+            add("warning", "Fact has no primary key - duplicates cannot be detected.")
         if mt == "dimension" and not any(c.is_primary_key for c in m.columns):
             add("warning", "Dimension has no primary (surrogate) key.")
         if mt == "fact" and not any(c.is_foreign_key for c in m.columns):
@@ -344,8 +504,18 @@ class FabricDataModelingService:
                 target = known.get(".".join(ref[:-1]).upper())
                 if not target:
                     add("warning", f"[{c.name}] references {'.'.join(ref[:-1])}, which is not a model here.")
-                elif ref[-1] not in [tc.name for tc in target.columns]:
+                    continue
+                tcol = next((tc for tc in target.columns if tc.name == ref[-1]), None)
+                if not tcol:
                     add("error", f"[{c.name}] references missing column {c.fk_references}.")
+                    continue
+                if not (tcol.is_primary_key or tcol.is_unique):
+                    add("error", f"[{c.name}] references {c.fk_references}, which is not a primary key or UNIQUE "
+                                 "column (Fabric requires one for a FOREIGN KEY).")
+                if tsql_type(c.data_type, c.precision, c.scale).split("(")[0] != \
+                        tsql_type(tcol.data_type, tcol.precision, tcol.scale).split("(")[0]:
+                    add("warning", f"[{c.name}] type {tsql_type(c.data_type, c.precision, c.scale)} differs from "
+                                   f"{c.fk_references} ({tsql_type(tcol.data_type, tcol.precision, tcol.scale)}).")
         if not issues:
             add("ok", "Looks good.")
         return issues
@@ -356,7 +526,8 @@ class FabricDataModelingService:
 
     # ── Deploy ───────────────────────────────────────────
     def _deploy_demo(self, m: GoldTableModel) -> dict:
-        ddl, dml = self._build_ddl(m), self._build_dml(m)
+        # SQLite has no ALTER TABLE ... ADD CONSTRAINT; the constraints are covered by tests.
+        ddl, dml = self._build_ddl(m, constraints=False), self._build_dml(m)
         rows = demo.deploy(m.schema_name, m.name, ddl, dml, m.model_type.value in _VIEW_TYPES)
         return {"success": True, "rows": rows, "sandbox": True,
                 "message": f"[{m.schema_name}].[{m.name}] built in the demo sandbox ({rows} rows)."}
@@ -388,12 +559,13 @@ class FabricDataModelingService:
         if str(target.get("item_type", "")).lower() != "warehouse":
             return {"success": False, "error": "Gold layer target must be a Fabric Warehouse. Configure it on the Connection page."}
 
-        ddl = self._build_ddl(m)
+        create, cons, _ = self._ddl_parts(m)
         is_view = m.model_type.value in _VIEW_TYPES
         try:
             server = fabric.get_warehouse_sql_endpoint(conn, target)
         except Exception as exc:  # noqa: BLE001
             return {"success": False, "error": f"Could not resolve warehouse endpoint: {exc}"}
+        warnings: list[str] = []
         try:
             cx = fabric._warehouse_pyodbc_connect(conn, server, conn.warehouse)  # noqa: SLF001
             try:
@@ -402,18 +574,40 @@ class FabricDataModelingService:
                     "IF NOT EXISTS (SELECT 1 FROM sys.schemas WHERE name = ?) "
                     f"EXEC('CREATE SCHEMA [{m.schema_name}]')", m.schema_name,
                 )
+                if not is_view:
+                    # Foreign keys from other tables block DROP TABLE: drop them first.
+                    cur.execute(
+                        "SELECT QUOTENAME(SCHEMA_NAME(t.schema_id)) + '.' + QUOTENAME(t.name), QUOTENAME(fk.name), t.name "
+                        "FROM sys.foreign_keys fk JOIN sys.tables t ON t.object_id = fk.parent_object_id "
+                        "WHERE fk.referenced_object_id = OBJECT_ID(?)", f"[{m.schema_name}].[{m.name}]")
+                    for parent, fk_name, parent_name in cur.fetchall():
+                        cur.execute(f"ALTER TABLE {parent} DROP CONSTRAINT {fk_name}")
+                        warnings.append(f"Dropped foreign key {fk_name} on {parent_name}; redeploy {parent_name} to restore it.")
                 cur.execute(f"DROP {'VIEW' if is_view else 'TABLE'} IF EXISTS [{m.schema_name}].[{m.name}]")
-                for stmt in re.split(r";\s*(?=\n|$)", ddl):
-                    stmt = "\n".join(l for l in stmt.splitlines() if not l.strip().startswith("--")).strip()
-                    if stmt:
-                        cur.execute(stmt)
+                cur.execute(create.rstrip().rstrip(";"))
+                for kind, stmt in cons:
+                    if kind != "fk":
+                        cur.execute(stmt.rstrip(";"))
                 cx.commit()
+                # Each FK in its own transaction: one whose parent isn't deployed yet must not undo the table.
+                for kind, stmt in cons:
+                    if kind != "fk":
+                        continue
+                    try:
+                        cur.execute(stmt.rstrip(";"))
+                        cx.commit()
+                    except Exception as exc:  # noqa: BLE001
+                        cx.rollback()
+                        warnings.append(f"Foreign key skipped ({exc}). Deploy the referenced table first, then redeploy.")
                 cur.close()
             finally:
                 cx.close()
             self._mark_deployed(model_id)
             kind = "View" if is_view else "Table"
-            return {"success": True, "message": f"{kind} [{m.schema_name}].[{m.name}] deployed to the Gold Warehouse."}
+            msg = f"{kind} [{m.schema_name}].[{m.name}] deployed to the Gold Warehouse"
+            msg += f" with {len(cons)} constraint(s)." if cons else "."
+            return {"success": True, "message": msg + (" " + " ".join(warnings) if warnings else ""),
+                    "warnings": warnings}
         except Exception as exc:  # noqa: BLE001
             logger.error("Fabric Gold deploy failed: %s", exc)
             return {"success": False, "error": str(exc)}
@@ -446,39 +640,7 @@ class FabricDataModelingService:
 
     # ── ER Diagram & Summary ─────────────────────────────
     def get_er_diagram(self) -> ERDiagramData:
-        tables, relationships = [], []
-        models = self.list_models()
-        by_full = {f"{m.schema_name}.{m.name}".upper(): m for m in models}
-        for m in models:
-            tables.append({
-                "id": m.model_id, "name": m.name, "full_name": f"{m.schema_name}.{m.name}",
-                "type": m.model_type.value, "demo": is_demo(m),
-                "columns": [{"name": c.name, "type": tsql_type(c.data_type, c.precision, c.scale),
-                             "pk": c.is_primary_key, "fk": c.is_foreign_key, "nullable": c.nullable,
-                             "agg": c.aggregation} for c in m.columns],
-                "deployed": m.is_deployed,
-            })
-            for c in m.columns:  # Gold-to-Gold foreign keys
-                ref = (c.fk_references or "").split(".")
-                if c.is_foreign_key and len(ref) >= 3:
-                    target = by_full.get(".".join(ref[:-1]).upper())
-                    relationships.append({
-                        "id": f"fk-{m.model_id}-{c.name}", "kind": "fk",
-                        "from_id": m.model_id, "to_id": target.model_id if target else None,
-                        "from_table": f"{m.schema_name}.{m.name}", "from_column": c.name,
-                        "to_table": ".".join(ref[:-1]), "to_column": ref[-1],
-                        "join_type": "FK", "cardinality": "many-to-one",
-                    })
-            for rel in m.relationships:  # joins used to build the model
-                target = by_full.get(rel.to_table.upper())
-                relationships.append({
-                    "id": rel.relationship_id, "kind": "join", "model": m.name,
-                    "from_id": m.model_id, "to_id": target.model_id if target else None,
-                    "from_table": rel.from_table, "from_column": rel.from_column,
-                    "to_table": rel.to_table, "to_column": rel.to_column,
-                    "join_type": rel.join_type.value, "cardinality": rel.cardinality,
-                })
-        return ERDiagramData(tables=tables, relationships=relationships)
+        return self._er(self.list_models())
 
     def get_summary(self) -> ModelSummary:
         models = self.list_models()
@@ -699,3 +861,165 @@ class FabricDataModelingService:
         if not table.upper().startswith(demo.DEMO_SILVER + "."):
             return {"available": False, "message": "Data preview is available for the demo sample tables."}
         return demo.silver_preview(table, limit)
+
+    # ── AI Design Studio ─────────────────────────────────
+    def _profile_sources(self, client_id: str, tables: list[str], sample_rows: int = 5000) -> list[designer.TableProfile]:
+        is_demo_src = [t.upper().startswith(demo.DEMO_SILVER + ".") for t in tables]
+        if any(is_demo_src) and not all(is_demo_src):
+            raise ValueError("Design from either the demo sample tables or your own Silver tables, not both.")
+        profiles = []
+        if all(is_demo_src):
+            for t in tables:
+                short = t.split(".", 1)[1]
+                spec = demo.SILVER_TABLES.get(short)
+                if not spec:
+                    raise ValueError(f"Unknown demo table '{t}'.")
+                names = [c for c, _ in spec["columns"]]
+                rows = [dict(zip(names, r)) for r in spec["rows"]]
+                profiles.append(designer.profile_table(f"{demo.DEMO_SILVER}.{short}", spec["columns"], rows))
+            return profiles
+        conn = self._fabric_conn(client_id)
+        target = self._layer_target(client_id, "silver")
+        for t in tables:
+            name = t.split(".", 1)[1] if "." in t else t
+            got = fabric.read_delta_sample(conn, target, name, sample_rows)
+            if not got.get("success"):
+                raise ValueError(f"Could not read Silver table '{name}': {got.get('message')}")
+            cols = list(zip(got["columns"], got["column_types"]))
+            profiles.append(designer.profile_table(f"SILVER.{name}", cols, got["rows"], got["num_rows"]))
+        return profiles
+
+    def suggest_design(self, client_id: str, tables: list[str], style: str = "auto", schema: str = "GOLD",
+                       include_date_dim: bool = True, include_aggregate: bool = True) -> dict:
+        tables = [t.strip() for t in tables if t and t.strip()]
+        if not tables:
+            raise ValueError("Select at least one Silver table.")
+        if len(set(t.upper() for t in tables)) != len(tables):
+            raise ValueError("The same table was selected twice.")
+        if style not in ("auto", "star", "snowflake"):
+            raise ValueError("Style must be auto, star or snowflake.")
+        demo_src = all(t.upper().startswith(demo.DEMO_SILVER + ".") for t in tables)
+        schema = demo.DEMO_AI_GOLD if demo_src else (schema or "GOLD").strip().upper()
+        if not _IDENT.match(schema):
+            raise ValueError(f"Schema '{schema}' is not a valid identifier.")
+        profiles = self._profile_sources(client_id, tables)
+        result = designer.design(profiles, style=style, schema=schema,
+                                 include_date_dim=include_date_dim, include_aggregate=include_aggregate)
+        for m in result["models"]:
+            m["tags"] = {"ai_design": "true", **({demo.DEMO_TAG: "true"} if demo_src else {})}
+        result["sandbox"] = demo_src
+        result["validation"] = self.validate_design(result["models"])
+        result["test_count"] = sum(len(designer.constraint_tests(m)) for m in result["models"])
+        return result
+
+    def _er(self, models: list[GoldTableModel]) -> ERDiagramData:
+        tables, relationships = [], []
+        by_full = {f"{m.schema_name}.{m.name}".upper(): m for m in models}
+        for m in models:
+            tables.append({
+                "id": m.model_id, "name": m.name, "full_name": f"{m.schema_name}.{m.name}",
+                "type": m.model_type.value, "demo": is_demo(m),
+                "columns": [{"name": c.name, "type": tsql_type(c.data_type, c.precision, c.scale),
+                             "pk": c.is_primary_key, "fk": c.is_foreign_key, "nullable": c.nullable,
+                             "agg": c.aggregation, "unique": c.is_unique, "check": bool(c.check_constraint)}
+                            for c in m.columns],
+                "deployed": m.is_deployed,
+            })
+            for c in m.columns:  # Gold-to-Gold foreign keys
+                ref = (c.fk_references or "").split(".")
+                if c.is_foreign_key and len(ref) >= 3:
+                    target = by_full.get(".".join(ref[:-1]).upper())
+                    relationships.append({
+                        "id": f"fk-{m.model_id}-{c.name}", "kind": "fk",
+                        "from_id": m.model_id, "to_id": target.model_id if target else None,
+                        "from_table": f"{m.schema_name}.{m.name}", "from_column": c.name,
+                        "to_table": ".".join(ref[:-1]), "to_column": ref[-1],
+                        "join_type": "FK", "cardinality": "many-to-one",
+                    })
+            for rel in m.relationships:  # joins used to build the model
+                target = by_full.get(rel.to_table.upper())
+                relationships.append({
+                    "id": rel.relationship_id, "kind": "join", "model": m.name,
+                    "from_id": m.model_id, "to_id": target.model_id if target else None,
+                    "from_table": rel.from_table, "from_column": rel.from_column,
+                    "to_table": rel.to_table, "to_column": rel.to_column,
+                    "join_type": rel.join_type.value, "cardinality": rel.cardinality,
+                })
+        return ERDiagramData(tables=tables, relationships=relationships)
+
+    def _build_design_models(self, models: list[dict]) -> tuple[list[Optional[GoldTableModel]], list[list[dict]]]:
+        built, issues = [], []
+        for i, raw in enumerate(models):
+            try:
+                req = CreateModelRequest(**{k: v for k, v in (raw or {}).items() if not k.startswith("_")})
+                rels = [RelationshipDef(**{**r.model_dump(), "relationship_id": r.relationship_id or f"d{i}-{j}"})
+                        for j, r in enumerate(req.relationships)]
+                built.append(GoldTableModel(model_id=f"design-{i}", **{**req.model_dump(), "relationships": rels}))
+                issues.append([])
+            except ValidationError as exc:
+                err = exc.errors()[0]
+                where = ".".join(str(x) for x in err.get("loc", ()))
+                built.append(None)
+                issues.append([{"level": "error", "message": f"Invalid definition ({where}): {err.get('msg')}"}])
+        return built, issues
+
+    def validate_design(self, models: list[dict], replace: bool = False) -> dict:
+        built, issues = self._build_design_models(models)
+        ok_models = [m for m in built if m]
+        full = [f"{m.schema_name}.{m.name}".upper() if m else None for m in built]
+        existing = {f"{m.schema_name}.{m.name}".upper(): m for m in self.list_models()}
+        pool = ok_models + [m for k, m in existing.items() if k not in full]
+        for i, m in enumerate(built):
+            if not m:
+                continue
+            lst = [x for x in self.validate_model(m, pool) if x["level"] != "ok"]
+            if full.count(full[i]) > 1:
+                lst.insert(0, {"level": "error", "message": f"{m.schema_name}.{m.name} appears more than once in the design."})
+            if full[i] in existing:
+                if replace:
+                    lst.append({"level": "warning", "message": "Replaces the existing model with this name (its tests are recreated)."})
+                else:
+                    lst.insert(0, {"level": "error", "message": f"{m.schema_name}.{m.name} already exists - rename it "
+                                                                "or tick 'Replace existing models'."})
+            for st in m.source_tables:
+                if st.upper().split(".")[0] == m.schema_name.upper() and st.upper() not in full and st.upper() not in existing:
+                    lst.append({"level": "error", "message": f"Source {st} is a Gold model that is not in the design."})
+            issues[i] += lst
+        errors = sum(1 for lst in issues for x in lst if x["level"] == "error")
+        warnings = sum(1 for lst in issues for x in lst if x["level"] == "warning")
+        return {"valid": errors == 0, "errors": errors, "warnings": warnings, "issues": issues,
+                "er": self._er(ok_models).model_dump()}
+
+    def apply_design(self, models: list[dict], replace: bool = False, create_tests: bool = True) -> dict:
+        v = self.validate_design(models, replace)
+        if not v["valid"]:
+            return {"success": False, "validation": v,
+                    "error": f"The design has {v['errors']} error(s). Fix them before creating the models."}
+        built, _ = self._build_design_models(models)
+        existing = {f"{m.schema_name}.{m.name}".upper(): m for m in self.list_models()}
+        for m in built:
+            old = existing.get(f"{m.schema_name}.{m.name}".upper())
+            if old and replace:
+                self.delete_model(old.model_id)
+        created, n_tests = [], 0
+        for m in self._deploy_order(built):
+            tags = {**(m.tags or {}), "ai_design": "true"}
+            req = CreateModelRequest(**{**m.model_dump(include=set(CreateModelRequest.model_fields)), "tags": tags})
+            new = self.create_model(req)
+            created.append({"model_id": new.model_id, "name": new.name, "schema": new.schema_name})
+            if create_tests:
+                for spec in designer.constraint_tests(new.model_dump(mode="json")):
+                    self.create_test_case(CreateTestCaseRequest(model_id=new.model_id, **spec))
+                    n_tests += 1
+        return {"success": True, "models": created, "tests_created": n_tests, "validation": v}
+
+    def tests_from_constraints(self, model_id: str) -> list[TestCase]:
+        m = self.get_model(model_id)
+        if not m:
+            raise ValueError("Model not found")
+        have = {t.name for t in self.list_test_cases(model_id)}
+        out = []
+        for spec in designer.constraint_tests(m.model_dump(mode="json")):
+            if spec["name"] not in have:
+                out.append(self.create_test_case(CreateTestCaseRequest(model_id=model_id, **spec)))
+        return out

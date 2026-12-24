@@ -8,7 +8,8 @@ to the Fabric Gold Warehouse.
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, Query
-from typing import List
+from pydantic import BaseModel, Field
+from typing import Any, Dict, List
 
 from app.models.data_modeling_model import (
     CreateModelRequest, UpdateModelRequest, GoldTableModel,
@@ -22,8 +23,8 @@ _svc = FabricDataModelingService()
 
 
 @router.get("/{client_id}/catalog", response_model=CatalogResponse)
-def browse_catalog(client_id: str):
-    return _svc.get_catalog(client_id)
+def browse_catalog(client_id: str, include_demo: bool = Query(False)):
+    return _svc.get_catalog(client_id, include_demo=include_demo)
 
 
 @router.get("/{client_id}/catalog/columns")
@@ -154,3 +155,49 @@ def run_demo(client_id: str):
 @router.delete("/{client_id}/demo")
 def remove_demo(client_id: str):
     return _svc.remove_demo()
+
+
+# ── AI Design Studio: Silver tables -> proposed star / snowflake schema ──
+
+class SuggestDesignRequest(BaseModel):
+    tables: List[str] = Field(..., min_length=1, max_length=40)
+    style: str = "auto"                 # auto | star | snowflake
+    schema_name: str = "GOLD"
+    include_date_dim: bool = True
+    include_aggregate: bool = True
+
+
+class DesignModelsRequest(BaseModel):
+    models: List[Dict[str, Any]] = Field(..., min_length=1, max_length=200)
+    replace_existing: bool = False
+    create_tests: bool = True
+
+
+@router.post("/{client_id}/design/suggest")
+def suggest_design(client_id: str, req: SuggestDesignRequest):
+    try:
+        return _svc.suggest_design(client_id, req.tables, req.style, req.schema_name,
+                                   req.include_date_dim, req.include_aggregate)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+
+
+@router.post("/{client_id}/design/validate")
+def validate_design(client_id: str, req: DesignModelsRequest):
+    return _svc.validate_design(req.models, req.replace_existing)
+
+
+@router.post("/{client_id}/design/apply")
+def apply_design(client_id: str, req: DesignModelsRequest):
+    result = _svc.apply_design(req.models, req.replace_existing, req.create_tests)
+    if not result["success"]:
+        raise HTTPException(400, {"message": result["error"], "validation": result["validation"]})
+    return result
+
+
+@router.post("/{client_id}/models/{model_id}/tests/from-constraints", response_model=List[TestCase])
+def tests_from_constraints(client_id: str, model_id: str):
+    try:
+        return _svc.tests_from_constraints(model_id)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc))

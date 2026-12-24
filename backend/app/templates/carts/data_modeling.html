@@ -45,6 +45,7 @@
 <!-- Tabs -->
 <div class="dm-tabs">
   <button class="tab-btn active" data-tab="models" onclick="dmSwitchTab('models',this)">Models</button>
+  <button class="tab-btn" data-tab="design" onclick="dmSwitchTab('design',this)"><span class="material-icons-outlined" style="font-size:15px; vertical-align:-3px;">auto_awesome</span> AI Design Studio</button>
   <button class="tab-btn" data-tab="catalog" onclick="dmSwitchTab('catalog',this)">Silver Catalog</button>
   <button class="tab-btn" data-tab="er" onclick="dmSwitchTab('er',this)">Relationships (ER)</button>
   <button class="tab-btn" data-tab="sql" onclick="dmSwitchTab('sql',this)">SQL Preview</button>
@@ -86,7 +87,7 @@
     <h4 style="margin-top:16px; font-size:0.9rem;">Columns</h4>
     <div style="overflow:auto;">
       <table class="gv-table" id="dmColsTable">
-        <thead><tr><th>Name</th><th>Type</th><th>Length / Precision</th><th>Scale</th><th>PK</th><th>Nullable</th><th>Source Expression</th><th>Aggregation</th><th>FK → SCHEMA.TABLE.COLUMN</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Type</th><th>Length / Precision</th><th>Scale</th><th>PK</th><th>Unique</th><th>Nullable</th><th>Source Expression</th><th>Aggregation</th><th>FK → SCHEMA.TABLE.COLUMN</th><th>CHECK</th><th>DEFAULT</th><th></th></tr></thead>
         <tbody id="dmColsBody"></tbody>
       </table>
     </div>
@@ -109,6 +110,85 @@
       <button class="btn btn-primary" onclick="dmSaveModel()"><span class="material-icons-outlined" style="font-size:16px">save</span> Save Model</button>
       <button class="btn btn-outline" onclick="dmCloseCreate()">Cancel</button>
       <span id="dmSaveStatus"></span>
+    </div>
+  </div>
+</div>
+
+<!-- AI Design Studio tab -->
+<div class="tab-panel" id="dmPanel-design" style="display:none;">
+  <div class="card">
+    <h3 style="margin:0 0 4px;"><span class="ds-step">1</span> Choose Silver tables</h3>
+    <p class="dm-sub" style="margin-top:0;">Pick one or more tables. The designer profiles their data (keys, NULLs, distinct values, value overlap between tables),
+      detects primary and foreign keys, classifies facts and dimensions, and recommends a <strong>star</strong> or <strong>snowflake</strong> schema.
+      It runs inside the app, so no data leaves your environment.</p>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:8px 0;">
+      <input type="text" id="dsFilter" placeholder="Filter tables…" oninput="dsRenderTables()" style="padding:6px 10px; border:1px solid #E2E8F0; border-radius:6px; min-width:200px;">
+      <button class="btn btn-outline dm-mini" onclick="dsSelectAll(true)">Select all</button>
+      <button class="btn btn-outline dm-mini" onclick="dsSelectAll(false)">Clear</button>
+      <button class="btn btn-outline dm-mini" onclick="dsUseDemo()"><span class="material-icons-outlined" style="font-size:14px">science</span> Use demo sample tables</button>
+      <button class="btn btn-outline dm-mini" onclick="dsLoadTables()"><span class="material-icons-outlined" style="font-size:14px">refresh</span></button>
+      <span id="dsTablesStatus" class="dm-sub"></span>
+    </div>
+    <div id="dsTables" class="ds-tables"></div>
+    <div class="form-grid" style="margin-top:12px;">
+      <div class="form-group"><label>Schema design</label>
+        <select id="dsStyle"><option value="auto">Auto — let the designer recommend</option><option value="star">Star schema</option><option value="snowflake">Snowflake schema</option></select></div>
+      <div class="form-group"><label>Target Gold schema <span class="dm-hint">(demo tables always use GOLD_AI_DEMO)</span></label><input type="text" id="dsSchema" value="GOLD"></div>
+      <div class="form-group"><label>Extras</label>
+        <label class="ds-check"><input type="checkbox" id="dsDateDim" checked> Date dimension (DIM_DATE)</label>
+        <label class="ds-check"><input type="checkbox" id="dsAgg" checked> Monthly aggregate</label></div>
+    </div>
+    <button class="btn btn-primary write-action" onclick="dsSuggest()"><span class="material-icons-outlined" style="font-size:16px">auto_awesome</span> Suggest design</button>
+    <span id="dsSuggestStatus" style="margin-left:10px;"></span>
+  </div>
+
+  <div id="dsResult" style="display:none;">
+    <div class="card">
+      <h3 style="margin:0 0 6px;"><span class="ds-step">2</span> Recommendation</h3>
+      <div id="dsStyleBox"></div>
+      <ul id="dsReasons" class="ds-list"></ul>
+      <div id="dsWarnings"></div>
+      <details style="margin-top:8px;"><summary class="ds-summary">Table profiles and detected keys</summary>
+        <div id="dsProfiles" style="overflow:auto; margin-top:8px;"></div></details>
+      <details style="margin-top:6px;" open><summary class="ds-summary">Detected relationships</summary>
+        <div id="dsRels" style="overflow:auto; margin-top:8px;"></div></details>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <h3 style="margin:0;"><span class="ds-step">3</span> Review the ER diagram</h3>
+        <div class="dm-legend">
+          <span><i style="background:#4F93D9"></i>Dimension</span><span><i style="background:#9B59B6"></i>Fact</span>
+          <span><i style="background:#1ABC9C"></i>Aggregate</span><span>🔑 PK · 🔗 FK · ◆ UNIQUE · ✓ CHECK</span>
+        </div>
+      </div>
+      <div id="dsErSvg" style="overflow:auto; margin-top:10px; border:1px solid #EDF2F7; border-radius:10px; background:#FBFCFE;"></div>
+    </div>
+
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+        <h3 style="margin:0;"><span class="ds-step">4</span> Edit models, columns and constraints</h3>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <span id="dsValidBadge"></span>
+          <button class="btn btn-outline dm-mini" onclick="dsAddModel()"><span class="material-icons-outlined" style="font-size:14px">add</span> Add model</button>
+        </div>
+      </div>
+      <p class="dm-sub">Every change is validated as you type: identifiers, types and sizes, duplicate columns, primary keys, foreign keys
+        (the target must be a primary key or UNIQUE column), CHECK and DEFAULT syntax, GROUP BY, and name clashes with existing models.
+        Fabric Warehouse keeps PRIMARY KEY / UNIQUE / FOREIGN KEY as <em>NOT ENFORCED</em> constraints and has no CHECK or DEFAULT,
+        so each constraint also becomes a data-quality test and defaults are applied in the load.</p>
+      <div id="dsModels"></div>
+    </div>
+
+    <div class="card">
+      <h3 style="margin:0 0 8px;"><span class="ds-step">5</span> Create the models</h3>
+      <label class="ds-check"><input type="checkbox" id="dsReplace" onchange="dsValidateSoon()"> Replace existing models with the same name</label>
+      <label class="ds-check"><input type="checkbox" id="dsTests" checked> Create data-quality tests from the constraints</label>
+      <div style="margin-top:10px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <button class="btn btn-outline" onclick="dsValidate()"><span class="material-icons-outlined" style="font-size:16px">rule</span> Validate</button>
+        <button class="btn btn-primary write-action" id="dsApplyBtn" onclick="dsApply()"><span class="material-icons-outlined" style="font-size:16px">add_task</span> <span id="dsApplyLabel">Create models</span></button>
+        <span id="dsApplyStatus"></span>
+      </div>
     </div>
   </div>
 </div>
@@ -215,6 +295,7 @@
     </div>
     <div style="margin-top:14px;">
       <button class="btn btn-primary write-action" onclick="dmAddTestCase()"><span class="material-icons-outlined" style="font-size:16px">add_circle</span> Add Test Case</button>
+      <button class="btn btn-outline write-action" onclick="dmTestsFromConstraints()" title="Create tests for the model's PK, UNIQUE, FOREIGN KEY and CHECK constraints"><span class="material-icons-outlined" style="font-size:16px">verified</span> Generate from constraints</button>
       <span id="tcAddStatus" style="margin-left:10px;"></span>
     </div>
   </div>
@@ -268,6 +349,33 @@
   .dm-legend b { display:inline-block; width:22px; margin-right:4px; vertical-align:3px; }
   .dm-steps { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:8px; }
   .dm-step { border:1px solid #E2E8F0; background:#fff; border-radius:10px; padding:8px 10px; font-size:0.8rem; }
+  .ds-step { display:inline-flex; width:22px; height:22px; border-radius:50%; background:#D30E8C; color:#fff; font-size:0.75rem; align-items:center; justify-content:center; margin-right:6px; vertical-align:2px; }
+  .ds-tables { display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:6px; max-height:260px; overflow:auto; }
+  .ds-group { grid-column:1/-1; font-size:0.74rem; font-weight:700; color:#64748B; text-transform:uppercase; letter-spacing:0.4px; margin-top:6px; }
+  .ds-table { display:flex; align-items:center; gap:8px; padding:7px 10px; border:1px solid #E2E8F0; border-radius:8px; cursor:pointer; font-size:0.83rem; background:#fff; }
+  .ds-table small { margin-left:auto; color:#94A3B8; }
+  .ds-table.on { border-color:#D30E8C; background:#FFF5FB; }
+  .ds-check { display:block; font-size:0.83rem; font-weight:400; margin:3px 0; }
+  .ds-style { display:flex; justify-content:space-between; align-items:center; gap:10px; padding:12px 14px; border-radius:10px; background:linear-gradient(135deg,#FFF7FB,#F3F0FF); border:1px solid #F5C6E4; }
+  .ds-style-name { font-size:1.15rem; font-weight:700; color:#6D28D9; }
+  .ds-list { margin:10px 0 4px 18px; font-size:0.84rem; color:#334155; }
+  .ds-list li { margin:3px 0; }
+  .ds-warn { background:#FFFBEB; border:1px solid #FDE68A; color:#92400E; border-radius:8px; padding:8px 12px; font-size:0.8rem; margin-top:8px; }
+  .ds-summary { cursor:pointer; font-weight:600; font-size:0.85rem; color:#475569; }
+  .ds-bar { height:6px; background:#EDF2F7; border-radius:4px; overflow:hidden; }
+  .ds-bar i { display:block; height:100%; }
+  .ds-model { border:1px solid #E2E8F0; border-radius:10px; padding:10px 12px; margin-top:12px; background:#fff; }
+  .ds-model.has-error { border-color:#FCA5A5; }
+  .ds-model-head { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:6px; }
+  .ds-type-select { padding:4px 6px; border:2px solid; border-radius:6px; font-size:0.78rem; font-weight:700; text-transform:uppercase; }
+  .ds-name { font-weight:700; font-size:0.92rem; padding:4px 8px; border:1px solid #E2E8F0; border-radius:6px; min-width:200px; }
+  .ds-desc { flex:1; min-width:200px; padding:4px 8px; border:1px solid #E2E8F0; border-radius:6px; font-size:0.8rem; }
+  .ds-issues { font-size:0.78rem; margin:4px 0 6px; }
+  .ds-issues .error { color:#B91C1C; } .ds-issues .warning { color:#92400E; }
+  .ds-cols td { padding:3px 4px; }
+  .ds-cols select { min-width:112px; }
+  .ds-adv summary { cursor:pointer; font-size:0.8rem; color:#475569; }
+  .ds-join { font-size:0.76rem; font-family:Consolas, monospace; color:#475569; margin:2px 0; }
   .tc-badge { padding:2px 10px; border-radius:10px; font-size:0.7rem; font-weight:700; text-transform:uppercase; }
   .tc-b-pass { background:#D1FAE5; color:#065F46; }
   .tc-b-fail { background:#FEE2E2; color:#991B1B; }
@@ -311,6 +419,7 @@ function dmSwitchTab(tab, btn) {
   if (tab === 'data') dmPopulateDataSelect();
   if (tab === 'tests') { dmPopulateTestModelSelect(); dmLoadTestCases(); }
   if (tab === 'catalog') dmLoadCatalog();
+  if (tab === 'design' && !dsLoaded) dsLoadTables();
 }
 
 /* ── Models ── */
@@ -388,11 +497,11 @@ function dmCloseCreate() { document.getElementById('dmCreateCard').style.display
 
 const DM_TYPES = ['VARCHAR','INTEGER','BIGINT','DECIMAL','NUMBER','FLOAT','BOOLEAN','DATE','TIMESTAMP'];
 const DM_AGGS = ['', 'SUM', 'AVG', 'COUNT', 'COUNT_DISTINCT', 'MIN', 'MAX'];
-function dmAddColumn() { dmCols.push({name:'', data_type:'VARCHAR', precision:null, scale:null, is_primary_key:false, nullable:true, source_expression:'', aggregation:'', is_foreign_key:false, fk_references:''}); dmRenderCols(); }
+function dmAddColumn() { dmCols.push({name:'', data_type:'VARCHAR', precision:null, scale:null, is_primary_key:false, is_unique:false, nullable:true, source_expression:'', aggregation:'', is_foreign_key:false, fk_references:'', check_constraint:'', default_value:''}); dmRenderCols(); }
 function dmSetCol(i, k, v) {
   if (k === 'precision' || k === 'scale') v = v === '' ? null : parseInt(v, 10);
   if (k === 'fk_references') { dmCols[i].is_foreign_key = !!v.trim(); v = v.trim() || null; }
-  if (k === 'aggregation') v = v || null;
+  if (k === 'aggregation' || k === 'check_constraint' || k === 'default_value') v = (v || '').trim() || null;
   dmCols[i][k] = v;
 }
 function dmRenderCols() {
@@ -403,12 +512,15 @@ function dmRenderCols() {
       <td><input type="number" min="1" value="${c.precision ?? ''}" onchange="dmSetCol(${i},'precision',this.value)" style="width:80px;"></td>
       <td><input type="number" min="0" value="${c.scale ?? ''}" onchange="dmSetCol(${i},'scale',this.value)" style="width:64px;"></td>
       <td style="text-align:center;"><input type="checkbox" ${c.is_primary_key?'checked':''} onchange="dmSetCol(${i},'is_primary_key',this.checked)"></td>
+      <td style="text-align:center;"><input type="checkbox" ${c.is_unique?'checked':''} onchange="dmSetCol(${i},'is_unique',this.checked)"></td>
       <td style="text-align:center;"><input type="checkbox" ${c.nullable?'checked':''} onchange="dmSetCol(${i},'nullable',this.checked)"></td>
       <td><input type="text" value="${dmAttr(c.source_expression||'')}" placeholder="SILVER.T.[col] or expression" onchange="dmSetCol(${i},'source_expression',this.value)" style="min-width:220px;"></td>
       <td><select onchange="dmSetCol(${i},'aggregation',this.value)">${DM_AGGS.map(a=>`<option value="${a}" ${(c.aggregation||'')===a?'selected':''}>${a ? a.replace('_',' ') : '—'}</option>`).join('')}</select></td>
       <td><input type="text" value="${dmAttr(c.fk_references||'')}" placeholder="GOLD.DIM_X.X_KEY" onchange="dmSetCol(${i},'fk_references',this.value)" style="min-width:160px;"></td>
+      <td><input type="text" value="${dmAttr(c.check_constraint||'')}" placeholder="[${dmAttr(c.name||'COL')}] >= 0" onchange="dmSetCol(${i},'check_constraint',this.value)" style="min-width:130px;"></td>
+      <td><input type="text" value="${dmAttr(c.default_value||'')}" placeholder="0 or 'Unknown'" onchange="dmSetCol(${i},'default_value',this.value)" style="min-width:90px;"></td>
       <td><button class="btn btn-outline" style="padding:2px 6px;" onclick="dmCols.splice(${i},1); dmRenderCols();"><span class="material-icons-outlined" style="font-size:14px;">close</span></button></td>
-    </tr>`).join('') || '<tr><td colspan="10" style="color:#94A3B8;">No columns yet.</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="13" style="color:#94A3B8;">No columns yet.</td></tr>';
 }
 function dmAddRel() { dmRels.push({from_table:'', from_column:'', join_type:'INNER', to_table:'', to_column:'', cardinality:'many-to-one'}); dmRenderRels(); }
 function dmSetRelSide(i, side, value) {
@@ -560,25 +672,37 @@ async function dmLoadEr() {
       '</tbody></table>' : '<span style="color:#94A3B8;">No relationships defined yet.</span>';
   } catch (e) { document.getElementById('dmErSvg').innerHTML = '<div style="padding:16px;">' + dmMsg('err', e.message) + '</div>'; }
 }
-function dmDrawEr(d) {
-  const host = document.getElementById('dmErSvg');
+function dmDrawEr(d, hostId) {
+  const host = document.getElementById(hostId || 'dmErSvg');
   const tables = d.tables || [];
-  if (!tables.length) { host.innerHTML = '<div style="padding:24px; color:#94A3B8;">No models yet — load the demo to see a star schema.</div>'; return; }
+  if (!tables.length) { host.innerHTML = '<div style="padding:24px; color:#94A3B8;">No models yet — load the demo or use the AI Design Studio.</div>'; return; }
   const colors = {dimension:'#4F93D9', fact:'#9B59B6', aggregate:'#1ABC9C', view:'#E67E22', materialized_view:'#E67E22'};
-  const lanes = {dimension:0, fact:1, aggregate:2, view:2, materialized_view:2};
-  const W = 250, HEAD = 30, ROW = 18, GAP = 26, LANE_X = [30, 380, 730];
-  const laneY = [24, 24, 24], pos = {};
-  // Facts go in the middle; dimensions left; aggregates and views right.
-  [...tables].sort((a,b) => (lanes[a.type]??1) - (lanes[b.type]??1)).forEach(t => {
-    const lane = lanes[t.type] ?? 1, h = HEAD + Math.max(1, t.columns.length) * ROW + 8;
+  const rels = d.relationships || [];
+  const byId = Object.fromEntries(tables.map(t => [t.id, t]));
+  // Snowflake sub-dimensions (referenced only by other dimensions) get their own outer lane.
+  const isSub = t => {
+    if (t.type !== 'dimension') return false;
+    const from = rels.filter(r => r.kind === 'fk' && r.to_id === t.id).map(r => byId[r.from_id]).filter(Boolean);
+    return from.length > 0 && from.every(x => x.type === 'dimension');
+  };
+  const hasSub = tables.some(isSub);
+  const laneOf = t => {
+    const base = {dimension:0, fact:1, aggregate:2, view:2, materialized_view:2}[t.type] ?? 1;
+    return hasSub ? (isSub(t) ? 0 : base + 1) : base;
+  };
+  const W = 250, HEAD = 30, ROW = 18, GAP = 26;
+  const nLanes = hasSub ? 4 : 3, LANE_X = Array.from({length: nLanes}, (_, i) => 30 + i * 340);
+  const laneY = Array(nLanes).fill(24), pos = {};
+  [...tables].sort((a,b) => laneOf(a) - laneOf(b)).forEach(t => {
+    const lane = laneOf(t), h = HEAD + Math.max(1, t.columns.length) * ROW + 8;
     pos[t.id] = {x: LANE_X[lane], y: laneY[lane], h, t};
     laneY[lane] += h + GAP;
   });
   // Center the fact lane vertically against the dimensions.
   const height = Math.max(...laneY) + 10;
-  const factIds = Object.values(pos).filter(p => (lanes[p.t.type] ?? 1) === 1);
-  const offset = Math.max(0, (height - laneY[1]) / 2);
-  factIds.forEach(p => p.y += offset);
+  const factLane = hasSub ? 2 : 1;
+  const offset = Math.max(0, (height - laneY[factLane]) / 2);
+  Object.values(pos).filter(p => laneOf(p.t) === factLane).forEach(p => p.y += offset);
   const colY = (p, name) => { const i = p.t.columns.findIndex(c => c.name === name); return p.y + HEAD + (i < 0 ? 0 : i) * ROW + ROW / 2 + 2; };
   let edges = '';
   (d.relationships || []).forEach(r => {
@@ -601,12 +725,13 @@ function dmDrawEr(d) {
     t.columns.forEach((col, i) => {
       const y = p.y + HEAD + i * ROW + 14;
       const key = col.pk ? '🔑 ' : col.fk ? '🔗 ' : col.agg ? 'Σ ' : '';
-      boxes += `<text x="${p.x + 10}" y="${y}" font-size="11" fill="#1E293B" font-weight="${col.pk ? 700 : 400}">${key}${dmEsc(col.name)}</text>
+      const marks = (col.unique && !col.pk ? ' ◆' : '') + (col.check ? ' ✓' : '');
+      boxes += `<text x="${p.x + 10}" y="${y}" font-size="11" fill="#1E293B" font-weight="${col.pk ? 700 : 400}">${key}${dmEsc(col.name)}${marks}</text>
         <text x="${p.x + W - 10}" y="${y}" font-size="10" fill="#94A3B8" text-anchor="end">${dmEsc(col.agg ? col.agg : col.type)}</text>`;
     });
     boxes += '</g>';
   });
-  host.innerHTML = `<svg width="${LANE_X[2] + W + 30}" height="${height}" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial, sans-serif">${edges}${boxes}</svg>`;
+  host.innerHTML = `<svg width="${LANE_X[nLanes - 1] + W + 30}" height="${height}" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial, sans-serif">${edges}${boxes}</svg>`;
 }
 
 /* ── SQL Preview & Deploy ── */
@@ -759,6 +884,310 @@ async function dmDeleteTestCase(id) {
   if (!confirm('Delete this test case?')) return;
   try { await dmFetch(DM_API + '/' + CID + '/test-cases/' + id, { method:'DELETE' }); } catch (e) { alert(e.message); }
   dmLoadTestCases();
+}
+
+async function dmTestsFromConstraints() {
+  const id = document.getElementById('tcModelSelect').value;
+  const st = document.getElementById('tcAddStatus');
+  if (!id) { st.innerHTML = dmMsg('err', 'Select a model first.'); return; }
+  try {
+    const made = await dmFetch(DM_API + '/' + CID + '/models/' + id + '/tests/from-constraints', {method:'POST'});
+    st.innerHTML = dmMsg('ok', made.length ? `Added ${made.length} test(s) from the model's constraints.` : 'All constraint tests already exist.');
+    dmLoadTestCases();
+  } catch (e) { st.innerHTML = dmMsg('err', e.message); }
+}
+
+/* ── AI Design Studio ── */
+let dsCatalog = [], dsSelected = new Set(), dsDesign = null, dsIssues = [], dsTimer = null, dsLoaded = false, dsDirty = false;
+const DS_TYPES = ['VARCHAR','INTEGER','BIGINT','DECIMAL','FLOAT','BOOLEAN','DATE','TIMESTAMP'];
+const DS_ROLE = {fact:'#9B59B6', header:'#B45309', dimension:'#4F93D9', subdimension:'#0EA5E9'};
+
+async function dsLoadTables() {
+  const st = document.getElementById('dsTablesStatus');
+  st.innerHTML = dmMsg('busy', 'Loading Silver tables…');
+  try {
+    const d = await dmFetch(DM_API + '/' + CID + '/catalog?include_demo=true');
+    dsCatalog = (d.tables || []).map(t => ({
+      name: t.table_name.includes('.') ? t.table_name : 'SILVER.' + t.table_name,
+      rows: t.row_count, demo: t.schema_name === 'SILVER_DEMO'}));
+    dsLoaded = true;
+    const own = dsCatalog.filter(t => !t.demo).length;
+    st.innerHTML = dmMsg('ok', `${own} Silver table(s)` + (own ? '' : ' in your Lakehouse — try the demo sample tables') + '.');
+    dsRenderTables();
+  } catch (e) { st.innerHTML = dmMsg('err', e.message); }
+}
+function dsRenderTables() {
+  const q = (document.getElementById('dsFilter').value || '').toLowerCase();
+  const group = (demo, title) => {
+    const items = dsCatalog.filter(t => t.demo === demo && t.name.toLowerCase().includes(q));
+    if (!items.length) return '';
+    return `<div class="ds-group">${title}</div>` + items.map(t => `
+      <label class="ds-table ${dsSelected.has(t.name) ? 'on' : ''}">
+        <input type="checkbox" ${dsSelected.has(t.name) ? 'checked' : ''} data-t="${dmAttr(t.name)}" onchange="dsToggle(this.dataset.t, this.checked)">
+        <span>${dmEsc(t.name.split('.').slice(1).join('.'))}</span>${t.rows != null ? `<small>${t.rows} rows</small>` : ''}
+      </label>`).join('');
+  };
+  document.getElementById('dsTables').innerHTML = (group(false, 'Your Silver Lakehouse') + group(true, 'Demo sample tables (sandbox)'))
+    || '<span class="dm-sub">No tables match.</span>';
+}
+function dsToggle(name, on) {
+  const t = dsCatalog.find(x => x.name === name);
+  if (on && t) {
+    // Demo and Lakehouse tables can't be mixed in one design.
+    const other = [...dsSelected].filter(n => (dsCatalog.find(x => x.name === n) || {}).demo !== t.demo);
+    if (other.length) { other.forEach(n => dsSelected.delete(n));
+      document.getElementById('dsTablesStatus').innerHTML = dmMsg('info', 'Demo and Lakehouse tables cannot be mixed - the other selection was cleared.'); }
+    dsSelected.add(name);
+  } else dsSelected.delete(name);
+  dsRenderTables();
+}
+function dsSelectAll(on) {
+  const q = (document.getElementById('dsFilter').value || '').toLowerCase();
+  if (!on) dsSelected.clear();
+  else {
+    const vis = dsCatalog.filter(t => t.name.toLowerCase().includes(q));
+    const own = vis.filter(t => !t.demo);
+    dsSelected = new Set((own.length ? own : vis).map(t => t.name));
+  }
+  dsRenderTables();
+}
+function dsUseDemo() { dsSelected = new Set(dsCatalog.filter(t => t.demo).map(t => t.name)); dsRenderTables(); }
+
+async function dsSuggest(styleOverride) {
+  const st = document.getElementById('dsSuggestStatus');
+  if (!dsSelected.size) { st.innerHTML = dmMsg('err', 'Select at least one table.'); return; }
+  if (dsDirty && !confirm('Re-run the designer? Your edits to the current proposal will be replaced.')) return;
+  if (styleOverride) document.getElementById('dsStyle').value = styleOverride;
+  st.innerHTML = dmMsg('busy', `Profiling ${dsSelected.size} table(s) and designing…`);
+  try {
+    dsDesign = await dmFetch(DM_API + '/' + CID + '/design/suggest', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({tables: [...dsSelected], style: document.getElementById('dsStyle').value,
+        schema_name: document.getElementById('dsSchema').value.trim() || 'GOLD',
+        include_date_dim: document.getElementById('dsDateDim').checked, include_aggregate: document.getElementById('dsAgg').checked})});
+    dsDirty = false;
+    st.innerHTML = dmMsg('ok', `${dsDesign.models.length} model(s) proposed as a ${dsDesign.style} schema.`);
+    document.getElementById('dsResult').style.display = '';
+    document.getElementById('dsApplyStatus').innerHTML = '';
+    dsRenderRecommendation();
+    dsRenderModels();
+    dsShowValidation(dsDesign.validation);
+  } catch (e) { st.innerHTML = dmMsg('err', e.message); }
+}
+
+function dsRenderRecommendation() {
+  const d = dsDesign, other = d.style === 'star' ? 'snowflake' : 'star';
+  document.getElementById('dsStyleBox').innerHTML = `
+    <div class="ds-style">
+      <div><div class="ds-style-name">${d.style === 'star' ? '★ Star schema' : '❄ Snowflake schema'}</div>
+        <div class="dm-sub" style="margin:2px 0 0;">${d.style === d.recommended_style ? 'Recommended for these tables' : 'Your choice · recommended: ' + dmEsc(d.recommended_style)}
+          · target schema <strong>${dmEsc(d.schema)}</strong>${d.sandbox ? ' · builds in the demo sandbox' : ''}</div></div>
+      <button class="btn btn-outline dm-mini write-action" onclick="dsSuggest('${other}')">Redesign as ${other}</button>
+    </div>`;
+  document.getElementById('dsReasons').innerHTML = d.reasons.map(r => `<li>${dmEsc(r)}</li>`).join('');
+  document.getElementById('dsWarnings').innerHTML = d.warnings.length
+    ? `<div class="ds-warn">${d.warnings.map(w => `<div>⚠ ${dmEsc(w)}</div>`).join('')}</div>` : '';
+  document.getElementById('dsProfiles').innerHTML = '<table class="gv-table"><thead><tr><th>Table</th><th>Rows</th><th>Role</th><th>Primary key</th><th>Why</th></tr></thead><tbody>' +
+    d.profiles.map(p => `<tr><td><strong>${dmEsc(p.table)}</strong>${p.sampled < p.rows ? `<div class="dm-hint">profiled ${p.sampled} sampled rows</div>` : ''}</td><td>${p.rows}</td>
+      <td><span class="dm-type" style="background:${DS_ROLE[p.role] || '#64748B'}">${dmEsc(p.role)}</span></td>
+      <td>${p.pk ? '🔑 ' + dmEsc(p.pk) : '<span style="color:#DC2626">none</span>'}<div class="dm-hint">${dmEsc(p.pk_reason)}</div></td>
+      <td style="font-size:0.78rem;">${dmEsc(p.role_reason)}</td></tr>`).join('') + '</tbody></table>';
+  document.getElementById('dsRels').innerHTML = d.relationships.length
+    ? '<table class="gv-table"><thead><tr><th>Foreign key</th><th>Confidence &amp; evidence</th></tr></thead><tbody>' +
+      d.relationships.map(r => `<tr><td style="white-space:nowrap;">${dmEsc(r.from_table)}.<strong>${dmEsc(r.from_column)}</strong>
+          <div class="dm-hint">&rarr; ${dmEsc(r.to_table)}.<strong>${dmEsc(r.to_column)}</strong></div></td>
+        <td style="min-width:260px;"><div style="display:flex; align-items:center; gap:8px;"><div class="ds-bar" style="width:120px;"><i style="width:${Math.round(r.confidence * 100)}%; background:${r.confidence >= 0.85 ? '#16A34A' : '#F59E0B'}"></i></div>
+          <strong style="font-size:0.78rem;">${Math.round(r.confidence * 100)}%</strong></div>
+          <div style="font-size:0.75rem; color:#64748B; margin-top:2px;">${r.evidence.map(dmEsc).join(' · ')}</div></td></tr>`).join('') + '</tbody></table>'
+    : '<span class="dm-sub">No relationships detected between the selected tables.</span>';
+}
+
+function dsFkOptions(selfIdx, current) {
+  const opts = [];
+  dsDesign.models.forEach((m, i) => {
+    if (i === selfIdx) return;
+    (m.columns || []).filter(c => c.is_primary_key || c.is_unique).forEach(c => opts.push(`${m.schema_name}.${m.name}.${c.name}`));
+  });
+  dmModels.forEach(m => (m.columns || []).filter(c => c.is_primary_key || c.is_unique)
+    .forEach(c => { const v = `${m.schema_name}.${m.name}.${c.name}`; if (!opts.includes(v)) opts.push(v); }));
+  if (current && !opts.includes(current)) opts.unshift(current);
+  return '<option value="">—</option>' + opts.map(o => `<option value="${dmAttr(o)}" ${o === current ? 'selected' : ''}>${dmEsc(o)}</option>`).join('');
+}
+function dsRenderModels() {
+  document.getElementById('dsModels').innerHTML = dsDesign.models.map((m, i) => `
+    <div class="ds-model" id="dsModel-${i}">
+      <div class="ds-model-head">
+        <select onchange="dsSetModel(${i},'model_type',this.value)" class="ds-type-select" style="border-color:${({dimension:'#4F93D9',fact:'#9B59B6',aggregate:'#1ABC9C',view:'#E67E22'})[m.model_type] || '#CBD5E1'}">
+          ${['dimension','fact','aggregate','view','materialized_view'].map(t => `<option value="${t}" ${m.model_type === t ? 'selected' : ''}>${t.replace('_',' ')}</option>`).join('')}</select>
+        <span class="dm-hint">${dmEsc(m.schema_name)}.</span>
+        <input type="text" class="ds-name" value="${dmAttr(m.name)}" onchange="dsRenameModel(${i}, this.value)">
+        <input type="text" class="ds-desc" value="${dmAttr(m.description || '')}" placeholder="Description" onchange="dsSetModel(${i},'description',this.value)">
+        <span id="dsBadge-${i}"></span>
+        <button class="btn btn-outline dm-mini" style="color:#E74C3C;" title="Remove this model from the design" onclick="dsRemoveModel(${i})"><span class="material-icons-outlined" style="font-size:14px">delete</span></button>
+      </div>
+      <div id="dsIss-${i}"></div>
+      <div style="overflow:auto;">
+        <table class="gv-table ds-cols"><thead><tr><th>Column</th><th>Type</th><th>Len/Prec</th><th>Scale</th><th title="Primary key">PK</th><th title="UNIQUE">UQ</th><th title="NOT NULL">NN</th>
+          <th>FK → references</th><th>CHECK</th><th>DEFAULT</th><th>Source expression</th><th>Agg</th><th></th></tr></thead><tbody>
+        ${(m.columns || []).map((c, j) => `<tr title="${dmAttr(c.description || '')}">
+          <td><input type="text" value="${dmAttr(c.name)}" onchange="dsRenameCol(${i},${j},this.value)" style="min-width:120px;"></td>
+          <td><select onchange="dsSetCol(${i},${j},'data_type',this.value)">${DS_TYPES.map(t => `<option ${String(c.data_type).toUpperCase() === t ? 'selected' : ''}>${t}</option>`).join('')}</select></td>
+          <td><input type="number" min="1" value="${c.precision ?? ''}" onchange="dsSetCol(${i},${j},'precision',this.value)" style="width:70px;"></td>
+          <td><input type="number" min="0" value="${c.scale ?? ''}" onchange="dsSetCol(${i},${j},'scale',this.value)" style="width:56px;"></td>
+          <td style="text-align:center;"><input type="checkbox" ${c.is_primary_key ? 'checked' : ''} onchange="dsSetCol(${i},${j},'is_primary_key',this.checked)"></td>
+          <td style="text-align:center;"><input type="checkbox" ${c.is_unique ? 'checked' : ''} onchange="dsSetCol(${i},${j},'is_unique',this.checked)"></td>
+          <td style="text-align:center;"><input type="checkbox" ${c.nullable === false || c.is_primary_key ? 'checked' : ''} ${c.is_primary_key ? 'disabled' : ''} onchange="dsSetCol(${i},${j},'nullable',!this.checked)"></td>
+          <td><select onchange="dsSetCol(${i},${j},'fk_references',this.value)" style="min-width:170px;">${dsFkOptions(i, c.fk_references || '')}</select></td>
+          <td><input type="text" value="${dmAttr(c.check_constraint || '')}" placeholder="[${dmAttr(c.name)}] >= 0" onchange="dsSetCol(${i},${j},'check_constraint',this.value)" style="min-width:130px;"></td>
+          <td><input type="text" value="${dmAttr(c.default_value || '')}" placeholder="0 / 'N/A'" onchange="dsSetCol(${i},${j},'default_value',this.value)" style="min-width:80px;"></td>
+          <td><input type="text" value="${dmAttr(c.source_expression || '')}" onchange="dsSetCol(${i},${j},'source_expression',this.value)" style="min-width:230px;"></td>
+          <td><select onchange="dsSetCol(${i},${j},'aggregation',this.value)">${DM_AGGS.map(a => `<option value="${a}" ${(c.aggregation || '') === a ? 'selected' : ''}>${a ? a.replace('_',' ') : '—'}</option>`).join('')}</select></td>
+          <td><button class="btn btn-outline" style="padding:2px 6px;" title="Remove column" onclick="dsRemoveCol(${i},${j})"><span class="material-icons-outlined" style="font-size:14px;">close</span></button></td>
+        </tr>`).join('')}
+        </tbody></table>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:6px; flex-wrap:wrap; align-items:center;">
+        <button class="btn btn-outline dm-mini" onclick="dsAddCol(${i})"><span class="material-icons-outlined" style="font-size:14px">add</span> Add column</button>
+        <details class="ds-adv"><summary>Sources, joins, filters &amp; GROUP BY</summary>
+          <div class="form-grid" style="margin-top:6px;">
+            <div class="form-group"><label>Source tables <span class="dm-hint">(first = FROM)</span></label>
+              <input type="text" value="${dmAttr((m.source_tables || []).join(', '))}" onchange="dsSetModel(${i},'source_tables',this.value.split(',').map(s=>s.trim()).filter(Boolean))"></div>
+            <div class="form-group"><label>GROUP BY</label>
+              <input type="text" value="${dmAttr((m.group_by_columns || []).join(', '))}" onchange="dsSetModel(${i},'group_by_columns',this.value.split(',').map(s=>s.trim()).filter(Boolean))"></div>
+            <div class="form-group"><label>Filters <span class="dm-hint">(one per line)</span></label>
+              <textarea rows="2" onchange="dsSetModel(${i},'filter_conditions',this.value.split('\\n').map(s=>s.trim()).filter(Boolean))">${dmEsc((m.filter_conditions || []).join('\n'))}</textarea></div>
+          </div>
+          ${(m.relationships || []).length ? '<div class="dm-hint" style="margin-top:4px;">Joins:</div>' + m.relationships.map((r, k) => `
+            <div class="ds-join">${dmEsc(r.join_type)} JOIN ${dmEsc(r.to_table)} ON ${dmEsc(r.from_table)}.${dmEsc(r.from_column)} = ${dmEsc(r.to_table)}.${dmEsc(r.to_column)}
+              <a href="#" onclick="dsRemoveJoin(${i},${k});return false;" style="color:#E74C3C; margin-left:6px;">remove</a></div>`).join('') : ''}
+        </details>
+      </div>
+    </div>`).join('') || '<p class="dm-sub">All models were removed. Click <strong>Add model</strong> or re-run the designer.</p>';
+  dsShowIssues();
+}
+
+function dsTouch(structural) { dsDirty = true; if (structural) dsRenderModels(); dsValidateSoon(); }
+function dsSetModel(i, k, v) { dsDesign.models[i][k] = v; dsTouch(k === 'model_type'); }
+function dsSetCol(i, j, k, v) {
+  const c = dsDesign.models[i].columns[j];
+  if (k === 'precision' || k === 'scale') v = v === '' ? null : parseInt(v, 10);
+  if (['check_constraint', 'default_value', 'source_expression', 'aggregation', 'fk_references'].includes(k)) v = (v || '').trim() || null;
+  c[k] = v;
+  if (k === 'fk_references') c.is_foreign_key = !!v;
+  if (k === 'is_primary_key' && v) c.nullable = false;
+  dsTouch(k === 'is_primary_key' || k === 'is_unique');
+}
+function dsRenameModel(i, name) {
+  const m = dsDesign.models[i], oldRef = `${m.schema_name}.${m.name}.`.toUpperCase();
+  name = name.trim();
+  dsDesign.models.forEach(o => (o.columns || []).forEach(c => {   // keep foreign keys pointing at the renamed model
+    if (c.fk_references && c.fk_references.toUpperCase().startsWith(oldRef)) c.fk_references = `${m.schema_name}.${name}.` + c.fk_references.split('.').pop();
+  }));
+  m.name = name; dsTouch(true);
+}
+function dsRenameCol(i, j, name) {
+  const m = dsDesign.models[i], c = m.columns[j], old = c.name;
+  name = name.trim();
+  const oldRef = `${m.schema_name}.${m.name}.${old}`.toUpperCase();
+  dsDesign.models.forEach(o => (o.columns || []).forEach(x => { if ((x.fk_references || '').toUpperCase() === oldRef) x.fk_references = `${m.schema_name}.${m.name}.${name}`; }));
+  m.group_by_columns = (m.group_by_columns || []).map(g => g === old ? name : g);
+  if (c.check_constraint) c.check_constraint = c.check_constraint.split(`[${old}]`).join(`[${name}]`);
+  c.name = name; dsTouch(true);
+}
+function dsRemoveCol(i, j) {
+  const m = dsDesign.models[i], c = m.columns[j];
+  m.columns.splice(j, 1);
+  m.group_by_columns = (m.group_by_columns || []).filter(g => g !== c.name);
+  dsTouch(true);
+}
+function dsAddCol(i) {
+  dsDesign.models[i].columns.push({name: 'NEW_COLUMN_' + (dsDesign.models[i].columns.length + 1), data_type: 'VARCHAR', precision: 100, scale: null,
+    nullable: true, is_primary_key: false, is_unique: false, is_foreign_key: false, fk_references: null, source_expression: null,
+    aggregation: null, check_constraint: null, default_value: null, description: 'Added manually'});
+  dsTouch(true);
+}
+function dsRemoveJoin(i, k) { dsDesign.models[i].relationships.splice(k, 1); dsTouch(true); }
+function dsRemoveModel(i) {
+  const m = dsDesign.models[i];
+  dsDesign.models.splice(i, 1);
+  const prefix = `${m.schema_name}.${m.name}.`.toUpperCase();
+  const refs = dsDesign.models.filter(o => (o.columns || []).some(c => (c.fk_references || '').toUpperCase().startsWith(prefix)));
+  document.getElementById('dsApplyStatus').innerHTML = refs.length
+    ? dmMsg('info', `Removed ${m.name}. ${refs.map(r => r.name).join(', ')} still reference it - see the validation errors.`) : '';
+  dsTouch(true);
+}
+function dsAddModel() {
+  const schema = dsDesign ? dsDesign.schema : 'GOLD';
+  dsDesign.models.push({name: 'DIM_NEW_' + (dsDesign.models.length + 1), schema_name: schema, model_type: 'dimension', description: '',
+    source_tables: [], relationships: [], filter_conditions: [], group_by_columns: [], tags: {...(dsDesign.models[0] || {}).tags},
+    columns: [{name: 'NEW_KEY', data_type: 'INTEGER', precision: null, scale: null, nullable: false, is_primary_key: true, is_unique: false,
+      is_foreign_key: false, fk_references: null, source_expression: null, aggregation: null, check_constraint: null, default_value: null, description: ''}]});
+  dsTouch(true);
+}
+
+function dsValidateSoon() { clearTimeout(dsTimer); dsTimer = setTimeout(dsValidate, 400); }
+async function dsValidate() {
+  if (!dsDesign) return;
+  try {
+    const v = await dmFetch(DM_API + '/' + CID + '/design/validate', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({models: dsDesign.models, replace_existing: document.getElementById('dsReplace').checked})});
+    dsShowValidation(v);
+  } catch (e) { document.getElementById('dsValidBadge').innerHTML = dmMsg('err', e.message); }
+}
+function dsShowValidation(v) {
+  dsIssues = v.issues || [];
+  dmDrawEr(v.er || {tables: [], relationships: []}, 'dsErSvg');
+  const n = dsDesign.models.length;
+  document.getElementById('dsValidBadge').innerHTML = v.errors
+    ? `<span class="tc-badge tc-b-fail">${v.errors} error(s)</span> <span class="tc-badge tc-b-error">${v.warnings} warning(s)</span>`
+    : `<span class="tc-badge tc-b-pass">valid</span>${v.warnings ? ` <span class="tc-badge tc-b-error">${v.warnings} warning(s)</span>` : ''}`;
+  const btn = document.getElementById('dsApplyBtn');
+  btn.disabled = !!v.errors || !n;
+  document.getElementById('dsApplyLabel').textContent = v.errors ? `Fix ${v.errors} error(s) to create` : `Create ${n} model(s)`;
+  dsShowIssues();
+}
+function dsShowIssues() {
+  dsDesign.models.forEach((m, i) => {
+    const iss = dsIssues[i] || [], box = document.getElementById('dsIss-' + i), badge = document.getElementById('dsBadge-' + i);
+    if (!box) return;
+    const errs = iss.filter(x => x.level === 'error').length, warns = iss.filter(x => x.level === 'warning').length;
+    badge.innerHTML = errs ? `<span class="tc-badge tc-b-fail">${errs} error(s)</span>` : warns ? `<span class="tc-badge tc-b-error">${warns} warning(s)</span>` : '<span class="tc-badge tc-b-pass">OK</span>';
+    box.innerHTML = iss.length ? `<div class="ds-issues">${iss.map(x => `<div class="${x.level}">${x.level === 'error' ? '✗' : '⚠'} ${dmEsc(x.message)}</div>`).join('')}</div>` : '';
+    document.getElementById('dsModel-' + i).classList.toggle('has-error', errs > 0);
+  });
+}
+async function dsApply() {
+  const st = document.getElementById('dsApplyStatus');
+  st.innerHTML = dmMsg('busy', 'Validating and creating models…');
+  const r = await fetch(DM_API + '/' + CID + '/design/apply', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({models: dsDesign.models, replace_existing: document.getElementById('dsReplace').checked,
+      create_tests: document.getElementById('dsTests').checked})});
+  let body = null; try { body = await r.json(); } catch (e) {}
+  if (!r.ok) {
+    const det = body && body.detail;
+    if (det && det.validation) dsShowValidation(det.validation);
+    st.innerHTML = dmMsg('err', (det && (det.message || det)) || 'Create failed (' + r.status + ')');
+    return;
+  }
+  dsDirty = false;
+  st.innerHTML = dmMsg('ok', `Created ${body.models.length} model(s) and ${body.tests_created} data-quality test(s).`) +
+    (dsDesign.sandbox
+      ? ` <button class="btn btn-success dm-mini write-action" onclick="dsBuildSandbox()"><span class="material-icons-outlined" style="font-size:14px">play_circle</span> Build &amp; test in sandbox</button>`
+      : ` <button class="btn btn-outline dm-mini" onclick="dmGotoTab('models')">Open Models to deploy</button>`);
+  await dmLoadModels();
+  dsValidate();
+}
+async function dsBuildSandbox() {
+  const st = document.getElementById('dsApplyStatus');
+  st.innerHTML = dmMsg('busy', 'Building every sandbox model and running its tests…');
+  try {
+    const d = await dmFetch(DM_API + '/' + CID + '/demo/run', {method:'POST'});
+    const c = d.test_counts || {}, failed = d.steps.filter(s => !s.success);
+    st.innerHTML = dmMsg(failed.length ? 'err' : 'ok', `Built ${d.steps.length - failed.length}/${d.steps.length} models · tests: ${c.pass||0} passed, ${c.fail||0} failed, ${c.error||0} errors.`) +
+      (failed.length ? '<div class="ds-issues">' + failed.map(s => `<div class="error">✗ ${dmEsc(s.model)}: ${dmEsc(s.message)}</div>`).join('') + '</div>' : '') +
+      ` <button class="btn btn-outline dm-mini" onclick="dmGotoTab('tests')">See test results</button>
+        <button class="btn btn-outline dm-mini" onclick="dmGotoTab('data')">Preview data</button>`;
+    await dmLoadModels();
+  } catch (e) { st.innerHTML = dmMsg('err', e.message); }
 }
 
 document.addEventListener('DOMContentLoaded', () => { dmRenderCols(); dmRenderRels(); dmLoadModels(); });

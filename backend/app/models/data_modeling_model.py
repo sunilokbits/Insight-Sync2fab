@@ -68,6 +68,8 @@ class ColumnDef(BaseModel):
     description: str = ""
     source_expression: Optional[str] = None  # SQL expression for derived columns
     aggregation: Optional[str] = None
+    is_unique: bool = False                   # UNIQUE constraint (NOT ENFORCED in Fabric; verified by a test)
+    check_constraint: Optional[str] = None    # boolean expression, e.g. "[QUANTITY] >= 0" (verified by a test)
 
 
 # ── Relationship / Join Definition ───────────────────────

@@ -842,6 +842,34 @@ def read_delta_table(conn: FabricConnection, target: dict, table: str):
         return {"success": False, "message": f"Delta read error: {exc}"}
 
 
+def read_delta_sample(conn: FabricConnection, target: dict, table: str, limit: int = 5000) -> dict:
+    """First ``limit`` rows of a Lakehouse Delta table plus its total row
+    count, for profiling. Returns {"success", "rows": [dict], "columns",
+    "column_types", "num_rows"} or {"success": False, "message"}. Never raises."""
+    if not DELTALAKE_AVAILABLE:
+        return {"success": False, "message": "deltalake is not installed."}
+    try:
+        opts = _onelake_storage_options(conn)
+
+        def _sample(dt):
+            ds = dt.to_pyarrow_dataset()
+            return dt.schema().to_pyarrow(), ds.count_rows(), ds.head(int(limit))
+
+        got = _read_existing_delta(target, table, opts, _sample)
+        if got is _NOT_FOUND:
+            return {"success": False, "message": f"Delta table '{table}' not found."}
+        pa_schema, n, head = got
+        return {
+            "success": True, "num_rows": int(n), "rows": head.to_pylist(),
+            "columns": list(pa_schema.names),
+            "column_types": [str(pa_schema.field(i).type) for i in range(len(pa_schema))],
+        }
+    except FabricError as exc:
+        return {"success": False, "message": str(exc)}
+    except Exception as exc:  # noqa: BLE001
+        return {"success": False, "message": f"Delta read error: {exc}"}
+
+
 def delta_table_stats(conn: FabricConnection, target: dict, table: str) -> dict:
     """Row count + column names of a Lakehouse Delta table. Never raises."""
     if not DELTALAKE_AVAILABLE:
