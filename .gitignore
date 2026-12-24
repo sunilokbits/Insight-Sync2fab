@@ -21,6 +21,7 @@ venv/
 # details) — only the sample is published
 **/migrations/*.json
 !**/migrations/sample_client.json
+**/migrations/*.sqlite
 
 # Logs
 *.log

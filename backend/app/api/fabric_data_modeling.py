@@ -115,3 +115,42 @@ def run_test_case(client_id: str, test_id: str):
         return _svc.run_test_case(client_id, test_id)
     except ValueError as exc:
         raise HTTPException(404, str(exc))
+
+
+@router.post("/{client_id}/test-cases/run-all", response_model=List[TestCase])
+def run_all_test_cases(client_id: str, model_id: str = Query(None)):
+    return _svc.run_all_tests(client_id, model_id)
+
+
+# ── Validation & data preview ─────────────────────────────
+
+@router.get("/{client_id}/validation")
+def validate_models(client_id: str):
+    return _svc.validate_all()
+
+
+@router.get("/{client_id}/models/{model_id}/preview")
+def preview_model(client_id: str, model_id: str, limit: int = Query(25, ge=1, le=200)):
+    return _svc.preview_model(client_id, model_id, limit)
+
+
+@router.get("/{client_id}/catalog/preview")
+def preview_catalog_table(client_id: str, table: str = Query(...), limit: int = Query(25, ge=1, le=200)):
+    return _svc.silver_preview(table, limit)
+
+
+# ── Demo star schema (runs in a local sandbox, never in the Fabric Warehouse) ──
+
+@router.post("/{client_id}/demo/load")
+def load_demo(client_id: str):
+    return _svc.load_demo()
+
+
+@router.post("/{client_id}/demo/run")
+def run_demo(client_id: str):
+    return _svc.run_demo(client_id)
+
+
+@router.delete("/{client_id}/demo")
+def remove_demo(client_id: str):
+    return _svc.remove_demo()

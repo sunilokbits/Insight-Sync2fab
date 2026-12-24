@@ -6,26 +6,49 @@
 <!-- ═══════ Data Modeling (any source → Fabric) ═══════ -->
 <div class="cart-header">
   <h1><span class="step-num">{{ step }}</span> Data Modeling</h1>
-  <p>Design Gold-layer tables from the Silver Lakehouse catalog, define relationships, generate T-SQL &amp; deploy to the Fabric Gold Warehouse.</p>
+  <p>Design Gold-layer tables from the Silver Lakehouse catalog, define relationships, generate T-SQL, deploy to the Fabric Gold Warehouse and test data quality.</p>
+</div>
+
+<!-- Demo toolbar -->
+<div class="card dm-demo" id="dmDemoCard">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:14px; flex-wrap:wrap;">
+    <div style="flex:1; min-width:280px;">
+      <h3 style="margin:0 0 4px;"><span class="material-icons-outlined" style="font-size:18px; vertical-align:-3px; color:#D30E8C;">school</span> Retail star-schema demo</h3>
+      <p style="margin:0; color:#64748B; font-size:0.84rem;" id="dmDemoText">
+        Loads 4 sample Silver tables and 6 Gold models — 3 dimensions, a fact, an aggregate and a view — plus 10 data-quality tests covering every rule type.
+        The demo runs in a built-in <strong>sandbox</strong>, so it never writes to your Fabric Warehouse.
+      </p>
+    </div>
+    <div style="display:flex; gap:8px; flex-wrap:wrap;">
+      <button class="btn btn-outline write-action" id="dmDemoLoadBtn" onclick="dmDemoLoad()"><span class="material-icons-outlined" style="font-size:16px">download</span> Load demo</button>
+      <button class="btn btn-primary write-action" id="dmDemoRunBtn" onclick="dmDemoRun()"><span class="material-icons-outlined" style="font-size:16px">play_circle</span> Run demo end-to-end</button>
+      <button class="btn btn-outline write-action" id="dmDemoRemoveBtn" onclick="dmDemoRemove()" style="display:none; color:#B91C1C;"><span class="material-icons-outlined" style="font-size:16px">delete_sweep</span> Remove demo</button>
+    </div>
+  </div>
+  <div id="dmDemoStatus" style="margin-top:10px;"></div>
+  <div id="dmDemoResult" style="display:none; margin-top:12px;"></div>
 </div>
 
 <!-- KPI summary -->
 <div class="card">
-  <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(120px,1fr)); gap:12px;" id="dmKpis">
-    <div class="card" style="text-align:center; padding:14px;"><div style="font-size:1.6rem; font-weight:700;" id="dmTotal">0</div><div style="font-size:0.75rem; color:#718096;">Models</div></div>
-    <div class="card" style="text-align:center; padding:14px;"><div style="font-size:1.6rem; font-weight:700; color:#9B59B6;" id="dmFacts">0</div><div style="font-size:0.75rem; color:#718096;">Facts</div></div>
-    <div class="card" style="text-align:center; padding:14px;"><div style="font-size:1.6rem; font-weight:700; color:#4F93D9;" id="dmDims">0</div><div style="font-size:0.75rem; color:#718096;">Dimensions</div></div>
-    <div class="card" style="text-align:center; padding:14px;"><div style="font-size:1.6rem; font-weight:700; color:#1ABC9C;" id="dmAggs">0</div><div style="font-size:0.75rem; color:#718096;">Aggregates</div></div>
-    <div class="card" style="text-align:center; padding:14px;"><div style="font-size:1.6rem; font-weight:700; color:#2ECC71;" id="dmDeployed">0</div><div style="font-size:0.75rem; color:#718096;">Deployed</div></div>
+  <div class="dm-kpis">
+    <div class="dm-kpi"><div class="v" id="dmTotal">0</div><div class="l">Models</div></div>
+    <div class="dm-kpi"><div class="v" style="color:#9B59B6;" id="dmFacts">0</div><div class="l">Facts</div></div>
+    <div class="dm-kpi"><div class="v" style="color:#4F93D9;" id="dmDims">0</div><div class="l">Dimensions</div></div>
+    <div class="dm-kpi"><div class="v" style="color:#1ABC9C;" id="dmAggs">0</div><div class="l">Aggregates</div></div>
+    <div class="dm-kpi"><div class="v" style="color:#E67E22;" id="dmViews">0</div><div class="l">Views</div></div>
+    <div class="dm-kpi"><div class="v" style="color:#2ECC71;" id="dmDeployed">0</div><div class="l">Deployed</div></div>
+    <div class="dm-kpi"><div class="v" id="dmTestsKpi">0 / 0</div><div class="l">Tests passed</div></div>
   </div>
 </div>
 
 <!-- Tabs -->
-<div style="display:flex; gap:0; border-bottom:2px solid #E2E8F0; margin-bottom:14px;">
+<div class="dm-tabs">
   <button class="tab-btn active" data-tab="models" onclick="dmSwitchTab('models',this)">Models</button>
   <button class="tab-btn" data-tab="catalog" onclick="dmSwitchTab('catalog',this)">Silver Catalog</button>
   <button class="tab-btn" data-tab="er" onclick="dmSwitchTab('er',this)">Relationships (ER)</button>
   <button class="tab-btn" data-tab="sql" onclick="dmSwitchTab('sql',this)">SQL Preview</button>
+  <button class="tab-btn" data-tab="data" onclick="dmSwitchTab('data',this)">Data Preview</button>
   <button class="tab-btn" data-tab="tests" onclick="dmSwitchTab('tests',this)">Test Cases</button>
 </div>
 
@@ -34,12 +57,12 @@
   <div class="card">
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
       <h3 style="margin:0;">Gold-Layer Models</h3>
-      <button class="btn btn-primary" onclick="dmOpenCreate()"><span class="material-icons-outlined" style="font-size:16px">add_circle</span> New Gold Table</button>
+      <button class="btn btn-primary write-action" onclick="dmOpenCreate()"><span class="material-icons-outlined" style="font-size:16px">add_circle</span> New Gold Table</button>
     </div>
     <div style="overflow:auto; margin-top:10px;">
       <table class="gv-table" id="dmModelsTable">
-        <thead><tr><th>Name</th><th>Type</th><th>Source Tables</th><th>Columns</th><th>Deployed</th><th>Actions</th></tr></thead>
-        <tbody id="dmModelsBody"><tr><td colspan="6" style="color:#94A3B8;">No models yet.</td></tr></tbody>
+        <thead><tr><th>Name</th><th>Type</th><th>Source Tables</th><th>Columns</th><th>Health</th><th>Deployed</th><th>Actions</th></tr></thead>
+        <tbody id="dmModelsBody"><tr><td colspan="7" style="color:#94A3B8;">No models yet. Click <strong>Load demo</strong> above to see a complete example.</td></tr></tbody>
       </table>
     </div>
   </div>
@@ -51,42 +74,42 @@
       <div class="form-group"><label>Name</label><input type="text" id="dmName" placeholder="FACT_SALES"></div>
       <div class="form-group"><label>Schema</label><input type="text" id="dmSchema" value="GOLD"></div>
       <div class="form-group"><label>Model Type</label>
-        <select id="dmType"><option value="fact">Fact</option><option value="dimension">Dimension</option><option value="aggregate">Aggregate</option><option value="view">View</option><option value="materialized_view">Materialized View</option></select>
+        <select id="dmType"><option value="fact">Fact</option><option value="dimension">Dimension</option><option value="aggregate">Aggregate</option><option value="view">View</option><option value="materialized_view">Materialized View (table)</option></select>
       </div>
       <div class="form-group"><label>Description</label><input type="text" id="dmDesc" placeholder="Business description"></div>
     </div>
     <div class="form-group" style="margin-top:10px;">
-      <label>Source Tables <span style="font-weight:400; color:#94A3B8;">(comma-separated, e.g. SILVER.CUSTOMERS, SILVER.ORDERS)</span></label>
-      <input type="text" id="dmSourceTables" placeholder="SILVER.CUSTOMERS, SILVER.ORDERS" style="width:100%;">
+      <label>Source Tables <span class="dm-hint">(comma-separated; the first is the FROM table, e.g. SILVER.ORDER_ITEMS)</span></label>
+      <input type="text" id="dmSourceTables" placeholder="SILVER.ORDER_ITEMS" style="width:100%;">
     </div>
 
     <h4 style="margin-top:16px; font-size:0.9rem;">Columns</h4>
     <div style="overflow:auto;">
       <table class="gv-table" id="dmColsTable">
-        <thead><tr><th>Name</th><th>Type</th><th>PK</th><th>Nullable</th><th>Source Expr / Agg</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Type</th><th>Length / Precision</th><th>Scale</th><th>PK</th><th>Nullable</th><th>Source Expression</th><th>Aggregation</th><th>FK → SCHEMA.TABLE.COLUMN</th><th></th></tr></thead>
         <tbody id="dmColsBody"></tbody>
       </table>
     </div>
     <button class="btn btn-outline" onclick="dmAddColumn()" style="margin-top:6px;"><span class="material-icons-outlined" style="font-size:14px">add</span> Add Column</button>
 
-    <h4 style="margin-top:16px; font-size:0.9rem;">Relationships</h4>
+    <h4 style="margin-top:16px; font-size:0.9rem;">Joins <span class="dm-hint">(used to build the model)</span></h4>
     <div style="overflow:auto;">
       <table class="gv-table" id="dmRelsTable">
-        <thead><tr><th>From Table.Column</th><th>Join</th><th>To Table.Column</th><th></th></tr></thead>
+        <thead><tr><th>From Table.Column</th><th>Join</th><th>To Table.Column</th><th>Cardinality</th><th></th></tr></thead>
         <tbody id="dmRelsBody"></tbody>
       </table>
     </div>
-    <button class="btn btn-outline" onclick="dmAddRel()" style="margin-top:6px;"><span class="material-icons-outlined" style="font-size:14px">add</span> Add Relationship</button>
+    <button class="btn btn-outline" onclick="dmAddRel()" style="margin-top:6px;"><span class="material-icons-outlined" style="font-size:14px">add</span> Add Join</button>
 
     <div class="form-grid" style="margin-top:16px;">
-      <div class="form-group"><label>Filter Conditions <span style="font-weight:400;color:#94A3B8;">(one per line)</span></label><input type="text" id="dmFilters" placeholder="STATUS = 'ACTIVE'"></div>
-      <div class="form-group"><label>Group By <span style="font-weight:400;color:#94A3B8;">(comma-separated)</span></label><input type="text" id="dmGroupBy"></div>
+      <div class="form-group"><label>Filter Conditions <span class="dm-hint">(one per line)</span></label><textarea id="dmFilters" rows="2" placeholder="SILVER.ORDERS.[status] <> 'CANCELLED'"></textarea></div>
+      <div class="form-group"><label>Group By <span class="dm-hint">(column names, comma-separated)</span></label><input type="text" id="dmGroupBy"></div>
     </div>
-    <div style="margin-top:14px; display:flex; gap:10px;">
+    <div style="margin-top:14px; display:flex; gap:10px; align-items:center;">
       <button class="btn btn-primary" onclick="dmSaveModel()"><span class="material-icons-outlined" style="font-size:16px">save</span> Save Model</button>
       <button class="btn btn-outline" onclick="dmCloseCreate()">Cancel</button>
+      <span id="dmSaveStatus"></span>
     </div>
-    <span id="dmSaveStatus" style="margin-left:10px;"></span>
   </div>
 </div>
 
@@ -94,17 +117,18 @@
 <div class="tab-panel" id="dmPanel-catalog" style="display:none;">
   <div class="card">
     <h3>Silver Lakehouse Catalog</h3>
-    <p style="color:#718096; font-size:0.84rem;">Browse Delta tables in the Silver Lakehouse to reference as Gold model source tables.</p>
+    <p class="dm-sub">Browse Delta tables in the Silver Lakehouse to use as Gold model sources. Demo sample tables (<code>SILVER_DEMO</code>) appear here while the demo is loaded.</p>
     <button class="btn btn-outline" onclick="dmLoadCatalog()"><span class="material-icons-outlined" style="font-size:16px">refresh</span> Load Catalog</button>
     <div id="dmCatalogStatus" style="margin-top:8px;"></div>
     <div style="display:flex; gap:16px; margin-top:10px; flex-wrap:wrap;">
-      <div style="min-width:220px;">
+      <div style="min-width:240px;">
         <h4 style="font-size:0.85rem;">Tables</h4>
         <div id="dmCatalogTables"></div>
       </div>
-      <div style="flex:1; min-width:260px;">
+      <div style="flex:1; min-width:280px;">
         <h4 style="font-size:0.85rem;" id="dmCatalogColsTitle">Columns</h4>
         <div id="dmCatalogCols" style="overflow:auto;"></div>
+        <div id="dmCatalogRows" style="overflow:auto; margin-top:10px;"></div>
       </div>
     </div>
   </div>
@@ -113,8 +137,17 @@
 <!-- ER tab -->
 <div class="tab-panel" id="dmPanel-er" style="display:none;">
   <div class="card">
-    <h3>Relationships</h3>
-    <div id="dmEr"><span style="color:#94A3B8;">No relationships defined yet.</span></div>
+    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <h3 style="margin:0;">Entity-Relationship Diagram</h3>
+      <div class="dm-legend">
+        <span><i style="background:#4F93D9"></i>Dimension</span><span><i style="background:#9B59B6"></i>Fact</span>
+        <span><i style="background:#1ABC9C"></i>Aggregate</span><span><i style="background:#E67E22"></i>View</span>
+        <span><b style="border-top:2px solid #D30E8C"></b>Foreign key</span><span><b style="border-top:2px dashed #94A3B8"></b>Join</span>
+      </div>
+    </div>
+    <div id="dmErSvg" style="overflow:auto; margin-top:10px; border:1px solid #EDF2F7; border-radius:10px; background:#FBFCFE;"></div>
+    <h4 style="font-size:0.85rem; margin-top:14px;">All relationships</h4>
+    <div id="dmEr" style="overflow:auto;"><span style="color:#94A3B8;">No relationships defined yet.</span></div>
   </div>
 </div>
 
@@ -122,15 +155,29 @@
 <div class="tab-panel" id="dmPanel-sql" style="display:none;">
   <div class="card">
     <h3>SQL Preview</h3>
-    <div class="form-group" style="max-width:300px;"><label>Model</label><select id="dmSqlModelSelect" onchange="dmPreviewSql()"></select></div>
-    <div style="margin-top:10px;">
-      <h4 style="font-size:0.85rem;">DDL</h4>
-      <pre id="dmDdl" style="background:#0D1117; color:#C9D1D9; padding:14px; border-radius:8px; overflow:auto; font-size:0.8rem;"></pre>
-      <h4 style="font-size:0.85rem;">DML</h4>
-      <pre id="dmDml" style="background:#0D1117; color:#C9D1D9; padding:14px; border-radius:8px; overflow:auto; font-size:0.8rem;"></pre>
+    <div style="display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap;">
+      <div class="form-group" style="min-width:280px; margin:0;"><label>Model</label><select id="dmSqlModelSelect" onchange="dmPreviewSql()"></select></div>
+      <span id="dmSqlTarget" class="dm-sub" style="margin:0 0 8px;"></span>
     </div>
-    <button class="btn btn-success" onclick="dmDeploy()"><span class="material-icons-outlined" style="font-size:16px">cloud_upload</span> Deploy to Gold Warehouse</button>
+    <div style="margin-top:10px;">
+      <div class="dm-sqlhead"><h4>DDL</h4><button class="btn btn-outline dm-mini" onclick="dmCopy('dmDdl')"><span class="material-icons-outlined" style="font-size:14px">content_copy</span> Copy</button></div>
+      <pre id="dmDdl" class="dm-pre"></pre>
+      <div class="dm-sqlhead"><h4>DML (load)</h4><button class="btn btn-outline dm-mini" onclick="dmCopy('dmDml')"><span class="material-icons-outlined" style="font-size:14px">content_copy</span> Copy</button></div>
+      <pre id="dmDml" class="dm-pre"></pre>
+    </div>
+    <button class="btn btn-success write-action" id="dmDeployBtn" onclick="dmDeploy()"><span class="material-icons-outlined" style="font-size:16px">cloud_upload</span> <span id="dmDeployLabel">Deploy to Gold Warehouse</span></button>
     <span id="dmDeployStatus" style="margin-left:10px;"></span>
+  </div>
+</div>
+
+<!-- Data preview tab -->
+<div class="tab-panel" id="dmPanel-data" style="display:none;">
+  <div class="card">
+    <h3>Data Preview</h3>
+    <p class="dm-sub">First rows of a deployed model — from the demo sandbox for demo models, or the Gold Warehouse for your own models.</p>
+    <div class="form-group" style="max-width:320px;"><label>Model</label><select id="dmDataModelSelect" onchange="dmLoadPreview()"></select></div>
+    <div id="dmDataStatus" style="margin-top:6px;"></div>
+    <div id="dmDataTable" style="overflow:auto; margin-top:8px;"></div>
   </div>
 </div>
 
@@ -138,7 +185,7 @@
 <div class="tab-panel" id="dmPanel-tests" style="display:none;">
   <div class="card">
     <h3>Add Test Case</h3>
-    <p style="color:#718096; font-size:0.84rem;">Data-quality assertions run against a <strong>deployed</strong> Gold model in the Fabric Warehouse — row counts, NULL checks, uniqueness, and referential integrity between fact/dimension tables.</p>
+    <p class="dm-sub">Data-quality assertions run against a <strong>deployed</strong> Gold model — row counts, NULL checks, uniqueness, referential integrity between fact and dimension tables, and custom SQL.</p>
     <div class="form-grid">
       <div class="form-group"><label>Model</label><select id="tcModelSelect"></select></div>
       <div class="form-group"><label>Name</label><input type="text" id="tcName" placeholder="e.g. FACT_SALES has rows"></div>
@@ -156,26 +203,29 @@
       <div class="form-group"><label>Minimum Expected Rows</label><input type="number" id="tcExpectedValue" value="1" min="0"></div>
     </div>
     <div class="form-grid" id="tcColumnFields" style="display:none;">
-      <div class="form-group"><label>Column Name</label><input type="text" id="tcColumnName" placeholder="e.g. CUSTOMER_ID"></div>
+      <div class="form-group"><label>Column Name</label><input type="text" id="tcColumnName" placeholder="e.g. CUSTOMER_KEY"></div>
     </div>
     <div class="form-grid" id="tcRefFields" style="display:none;">
-      <div class="form-group"><label>Reference Table <span style="font-weight:400;color:#94A3B8;">(schema.table)</span></label><input type="text" id="tcRefTable" placeholder="GOLD.DIM_CUSTOMER"></div>
-      <div class="form-group"><label>Reference Column <span style="font-weight:400;color:#94A3B8;">(defaults to Column Name)</span></label><input type="text" id="tcRefColumn" placeholder="CUSTOMER_ID"></div>
+      <div class="form-group"><label>Reference Table <span class="dm-hint">(schema.table)</span></label><input type="text" id="tcRefTable" placeholder="GOLD.DIM_CUSTOMER"></div>
+      <div class="form-group"><label>Reference Column <span class="dm-hint">(defaults to Column Name)</span></label><input type="text" id="tcRefColumn" placeholder="CUSTOMER_KEY"></div>
     </div>
     <div class="form-group" id="tcSqlFields" style="display:none;">
-      <label>Custom SQL <span style="font-weight:400;color:#94A3B8;">(must SELECT a single COUNT of failing rows — 0 = pass)</span></label>
-      <input type="text" id="tcSqlExpression" placeholder="SELECT COUNT(*) FROM [GOLD].[FACT_SALES] WHERE AMOUNT < 0" style="width:100%;">
+      <label>Custom SQL <span class="dm-hint">(must SELECT a single COUNT of failing rows — 0 = pass)</span></label>
+      <input type="text" id="tcSqlExpression" placeholder="SELECT COUNT(*) FROM [GOLD].[FACT_SALES] WHERE [NET_AMOUNT] < 0" style="width:100%;">
     </div>
     <div style="margin-top:14px;">
-      <button class="btn btn-primary" onclick="dmAddTestCase()"><span class="material-icons-outlined" style="font-size:16px">add_circle</span> Add Test Case</button>
+      <button class="btn btn-primary write-action" onclick="dmAddTestCase()"><span class="material-icons-outlined" style="font-size:16px">add_circle</span> Add Test Case</button>
       <span id="tcAddStatus" style="margin-left:10px;"></span>
     </div>
   </div>
 
   <div class="card">
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-      <h3 style="margin:0;">Test Cases</h3>
-      <button class="btn btn-outline" onclick="dmLoadTestCases()"><span class="material-icons-outlined" style="font-size:16px">refresh</span> Refresh</button>
+      <h3 style="margin:0;">Test Cases <span id="tcCounts" class="dm-sub" style="font-weight:500;"></span></h3>
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-primary write-action" onclick="dmRunAllTests()"><span class="material-icons-outlined" style="font-size:16px">playlist_play</span> Run all</button>
+        <button class="btn btn-outline" onclick="dmLoadTestCases()"><span class="material-icons-outlined" style="font-size:16px">refresh</span> Refresh</button>
+      </div>
     </div>
     <div style="overflow:auto; margin-top:10px;">
       <table class="gv-table" id="tcTable">
@@ -188,13 +238,36 @@
 
 <style>
   .gv-table { width:100%; border-collapse:collapse; font-size:0.83rem; }
-  .gv-table th { text-align:left; padding:8px 10px; color:#64748B; border-bottom:2px solid #E2E8F0; font-weight:600; }
-  .gv-table td { padding:6px 10px; border-bottom:1px solid #EDF2F7; }
-  .gv-table input[type=text] { width:100%; padding:4px 6px; border:1px solid #E2E8F0; border-radius:5px; font-size:0.8rem; }
+  .gv-table th { text-align:left; padding:8px 10px; color:#64748B; border-bottom:2px solid #E2E8F0; font-weight:600; white-space:nowrap; }
+  .gv-table td { padding:6px 10px; border-bottom:1px solid #EDF2F7; vertical-align:top; }
+  .gv-table input[type=text], .gv-table input[type=number], .gv-table select { width:100%; min-width:70px; padding:4px 6px; border:1px solid #E2E8F0; border-radius:5px; font-size:0.8rem; }
+  .dm-tabs { display:flex; gap:0; border-bottom:2px solid #E2E8F0; margin-bottom:14px; flex-wrap:wrap; }
   .tab-btn { padding:10px 18px; border:none; background:transparent; cursor:pointer; font-size:0.84rem; font-weight:600; color:#718096; border-bottom:3px solid transparent; }
   .tab-btn.active { color:#D30E8C; border-bottom-color:#D30E8C; }
-  .cat-item { padding:6px 10px; border-radius:6px; cursor:pointer; font-size:0.83rem; }
+  .dm-kpis { display:grid; grid-template-columns:repeat(auto-fill, minmax(118px,1fr)); gap:12px; }
+  .dm-kpi { text-align:center; padding:14px 8px; border:1px solid #EDF2F7; border-radius:12px; background:#fff; }
+  .dm-kpi .v { font-size:1.55rem; font-weight:700; }
+  .dm-kpi .l { font-size:0.75rem; color:#718096; }
+  .dm-demo { border:1px solid #F5C6E4; background:linear-gradient(135deg,#FFF7FB 0%,#F7F4FF 100%); }
+  .dm-sub { color:#718096; font-size:0.84rem; }
+  .dm-hint { font-weight:400; color:#94A3B8; }
+  .dm-pre { background:#0D1117; color:#C9D1D9; padding:14px; border-radius:8px; overflow:auto; font-size:0.8rem; max-height:340px; }
+  .dm-sqlhead { display:flex; justify-content:space-between; align-items:center; margin-top:6px; }
+  .dm-sqlhead h4 { font-size:0.85rem; margin:0; }
+  .dm-mini { padding:3px 8px; font-size:0.72rem; }
+  .cat-item { padding:6px 10px; border-radius:6px; cursor:pointer; font-size:0.83rem; display:flex; justify-content:space-between; gap:8px; }
   .cat-item:hover, .cat-item.active { background:#FCEEF6; color:#B01C87; }
+  .dm-type { padding:2px 9px; border-radius:10px; font-size:0.7rem; font-weight:700; text-transform:uppercase; color:#fff; }
+  .dm-t-dimension { background:#4F93D9; } .dm-t-fact { background:#9B59B6; } .dm-t-aggregate { background:#1ABC9C; }
+  .dm-t-view, .dm-t-materialized_view { background:#E67E22; }
+  .dm-chip { padding:1px 7px; border-radius:8px; font-size:0.66rem; font-weight:700; background:#FCE7F3; color:#9D174D; margin-left:6px; vertical-align:1px; }
+  .dm-health { font-size:0.74rem; }
+  .dm-health .ok { color:#16A34A; } .dm-health .warning { color:#B45309; } .dm-health .error { color:#DC2626; }
+  .dm-legend { display:flex; gap:12px; flex-wrap:wrap; font-size:0.74rem; color:#64748B; align-items:center; }
+  .dm-legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:4px; vertical-align:-1px; }
+  .dm-legend b { display:inline-block; width:22px; margin-right:4px; vertical-align:3px; }
+  .dm-steps { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:8px; }
+  .dm-step { border:1px solid #E2E8F0; background:#fff; border-radius:10px; padding:8px 10px; font-size:0.8rem; }
   .tc-badge { padding:2px 10px; border-radius:10px; font-size:0.7rem; font-weight:700; text-transform:uppercase; }
   .tc-b-pass { background:#D1FAE5; color:#065F46; }
   .tc-b-fail { background:#FEE2E2; color:#991B1B; }
@@ -206,94 +279,152 @@
 const CID = 'default';
 const DM_API = '/api/fabric-data-modeling';
 let dmModels = [];
+let dmHealth = {};
 let dmEditId = null;
 let dmCols = [];
 let dmRels = [];
+let tcCases = [];
+
+const dmEsc = s => { const d = document.createElement('div'); d.textContent = s == null ? '' : String(s); return d.innerHTML; };
+const dmAttr = s => dmEsc(s).replace(/"/g, '&quot;');
+const dmIsDemo = m => m && m.tags && String(m.tags.demo).toLowerCase() === 'true';
+const dmMsg = (kind, text) => {
+  const c = {ok:'#16A34A', err:'#DC2626', busy:'#D30E8C', info:'#64748B'}[kind] || '#64748B';
+  const icon = kind === 'busy' ? '<span class="spinner"></span> ' : kind === 'ok' ? '&#10003; ' : kind === 'err' ? '&#10007; ' : '';
+  return `<span style="color:${c}">${icon}${dmEsc(text)}</span>`;
+};
+async function dmFetch(url, opts) {
+  const r = await fetch(url, opts);
+  let body = null;
+  try { body = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error((body && (body.detail || body.error)) || ('Request failed (' + r.status + ')'));
+  return body;
+}
 
 function dmSwitchTab(tab, btn) {
   document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
   btn.classList.add('active');
   document.querySelectorAll('[id^="dmPanel-"]').forEach(p => p.style.display = 'none');
   document.getElementById('dmPanel-' + tab).style.display = '';
-  if (tab === 'er') dmRenderEr();
+  if (tab === 'er') dmLoadEr();
   if (tab === 'sql') dmPopulateSqlSelect();
+  if (tab === 'data') dmPopulateDataSelect();
   if (tab === 'tests') { dmPopulateTestModelSelect(); dmLoadTestCases(); }
+  if (tab === 'catalog') dmLoadCatalog();
 }
 
+/* ── Models ── */
 async function dmLoadModels() {
   try {
-    const r = await fetch(DM_API + '/' + CID + '/models');
-    dmModels = await r.json();
-    document.getElementById('dmModelsBody').innerHTML = dmModels.map(m => `
-      <tr>
-        <td style="font-weight:600;">${m.name}</td>
-        <td>${m.model_type}</td>
-        <td style="font-size:0.78rem;">${(m.source_tables||[]).join(', ')}</td>
-        <td>${(m.columns||[]).length}</td>
-        <td>${m.is_deployed ? '<span style="color:#2ECC71;">&#10003; Yes</span>' : '<span style="color:#94A3B8;">No</span>'}</td>
-        <td style="white-space:nowrap;">
-          <button class="btn btn-outline" style="padding:3px 8px; font-size:0.72rem;" onclick="dmEdit('${m.model_id}')" title="Edit"><span class="material-icons-outlined" style="font-size:14px;">edit</span></button>
-          <button class="btn btn-outline" style="padding:3px 8px; font-size:0.72rem; color:#E74C3C;" onclick="dmDelete('${m.model_id}')" title="Delete"><span class="material-icons-outlined" style="font-size:14px;">delete</span></button>
-        </td>
-      </tr>`).join('') || '<tr><td colspan="6" style="color:#94A3B8;">No models yet.</td></tr>';
-    await dmLoadSummary();
-  } catch (e) {}
+    const [models, health] = await Promise.all([
+      dmFetch(DM_API + '/' + CID + '/models'),
+      dmFetch(DM_API + '/' + CID + '/validation').catch(() => ({})),
+    ]);
+    dmModels = models || []; dmHealth = health || {};
+    dmRenderModels();
+    dmUpdateDemoButtons();
+    await Promise.all([dmLoadSummary(), dmLoadTestCases(true)]);
+  } catch (e) {
+    document.getElementById('dmModelsBody').innerHTML = `<tr><td colspan="7">${dmMsg('err', 'Could not load models: ' + e.message)}</td></tr>`;
+  }
+}
+function dmHealthCell(id) {
+  const issues = dmHealth[id] || [];
+  const worst = issues.some(i => i.level === 'error') ? 'error' : issues.some(i => i.level === 'warning') ? 'warning' : 'ok';
+  const icon = {ok:'check_circle', warning:'warning', error:'error'}[worst];
+  const tip = issues.map(i => i.message).join('\n');
+  const label = worst === 'ok' ? 'OK' : issues.filter(i => i.level !== 'ok').length + ' ' + (worst === 'error' ? 'error(s)' : 'warning(s)');
+  return `<span class="dm-health" title="${dmAttr(tip)}"><span class="${worst}"><span class="material-icons-outlined" style="font-size:14px; vertical-align:-3px;">${icon}</span> ${label}</span></span>`;
+}
+function dmRenderModels() {
+  const btn = (fn, id, icon, title, extra) => `<button class="btn btn-outline dm-mini ${extra||''}" onclick="${fn}('${id}')" title="${title}"><span class="material-icons-outlined" style="font-size:14px;">${icon}</span></button>`;
+  document.getElementById('dmModelsBody').innerHTML = dmModels.map(m => `
+    <tr>
+      <td><div style="font-weight:600;">${dmEsc(m.name)}${dmIsDemo(m) ? '<span class="dm-chip">DEMO</span>' : ''}</div>
+          <div style="font-size:0.72rem; color:#94A3B8;">${dmEsc(m.schema_name)}${m.description ? ' · ' + dmEsc(m.description) : ''}</div></td>
+      <td><span class="dm-type dm-t-${dmAttr(m.model_type)}">${dmEsc(m.model_type.replace('_',' '))}</span></td>
+      <td style="font-size:0.76rem;">${(m.source_tables||[]).map(dmEsc).join(', ')}</td>
+      <td>${(m.columns||[]).length}</td>
+      <td>${dmHealthCell(m.model_id)}</td>
+      <td>${m.is_deployed ? `<span style="color:#16A34A;">&#10003; ${dmIsDemo(m) ? 'Sandbox' : 'Yes'}</span>` : '<span style="color:#94A3B8;">No</span>'}</td>
+      <td style="white-space:nowrap;">
+        ${btn('dmShowSql', m.model_id, 'code', 'View SQL')}
+        ${btn('dmDeployId', m.model_id, 'cloud_upload', dmIsDemo(m) ? 'Build in demo sandbox' : 'Deploy to Gold Warehouse', 'write-action')}
+        ${btn('dmShowData', m.model_id, 'table_view', 'Preview data')}
+        ${btn('dmEdit', m.model_id, 'edit', 'Edit', 'write-action')}
+        ${btn('dmDelete', m.model_id, 'delete', 'Delete', 'write-action" style="color:#E74C3C;')}
+      </td>
+    </tr>`).join('') || '<tr><td colspan="7" style="color:#94A3B8;">No models yet. Click <strong>Load demo</strong> above to see a complete example.</td></tr>';
 }
 async function dmLoadSummary() {
   try {
-    const r = await fetch(DM_API + '/' + CID + '/summary');
-    const d = await r.json();
+    const d = await dmFetch(DM_API + '/' + CID + '/summary');
     document.getElementById('dmTotal').textContent = d.total_models;
     document.getElementById('dmFacts').textContent = d.fact_tables;
     document.getElementById('dmDims').textContent = d.dimensions;
     document.getElementById('dmAggs').textContent = d.aggregates;
+    document.getElementById('dmViews').textContent = d.views;
     document.getElementById('dmDeployed').textContent = d.deployed;
   } catch (e) {}
 }
+function dmGotoTab(tab) { const b = document.querySelector(`.tab-btn[data-tab="${tab}"]`); if (b) dmSwitchTab(tab, b); }
+function dmShowSql(id) { dmGotoTab('sql'); document.getElementById('dmSqlModelSelect').value = id; dmPreviewSql(); }
+function dmShowData(id) { dmGotoTab('data'); document.getElementById('dmDataModelSelect').value = id; dmLoadPreview(); }
+function dmDeployId(id) { dmShowSql(id); dmDeploy(); }
 
+/* ── Editor ── */
 function dmOpenCreate() {
   dmEditId = null; dmCols = []; dmRels = [];
   document.getElementById('dmFormTitle').textContent = 'New Gold Table';
-  document.getElementById('dmName').value = ''; document.getElementById('dmSchema').value = 'GOLD';
-  document.getElementById('dmType').value = 'fact'; document.getElementById('dmDesc').value = '';
-  document.getElementById('dmSourceTables').value = ''; document.getElementById('dmFilters').value = '';
-  document.getElementById('dmGroupBy').value = '';
-  dmRenderCols(); dmRenderRels();
+  ['dmName','dmDesc','dmSourceTables','dmFilters','dmGroupBy'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('dmSchema').value = 'GOLD';
+  document.getElementById('dmType').value = 'fact';
+  dmAddColumn();
+  dmRenderRels();
   document.getElementById('dmCreateCard').style.display = '';
+  document.getElementById('dmCreateCard').scrollIntoView({behavior:'smooth', block:'start'});
 }
 function dmCloseCreate() { document.getElementById('dmCreateCard').style.display = 'none'; }
 
-function dmAddColumn() { dmCols.push({name:'', data_type:'VARCHAR', is_primary_key:false, nullable:true, source_expression:'', aggregation:''}); dmRenderCols(); }
+const DM_TYPES = ['VARCHAR','INTEGER','BIGINT','DECIMAL','NUMBER','FLOAT','BOOLEAN','DATE','TIMESTAMP'];
+const DM_AGGS = ['', 'SUM', 'AVG', 'COUNT', 'COUNT_DISTINCT', 'MIN', 'MAX'];
+function dmAddColumn() { dmCols.push({name:'', data_type:'VARCHAR', precision:null, scale:null, is_primary_key:false, nullable:true, source_expression:'', aggregation:'', is_foreign_key:false, fk_references:''}); dmRenderCols(); }
+function dmSetCol(i, k, v) {
+  if (k === 'precision' || k === 'scale') v = v === '' ? null : parseInt(v, 10);
+  if (k === 'fk_references') { dmCols[i].is_foreign_key = !!v.trim(); v = v.trim() || null; }
+  if (k === 'aggregation') v = v || null;
+  dmCols[i][k] = v;
+}
 function dmRenderCols() {
   document.getElementById('dmColsBody').innerHTML = dmCols.map((c,i) => `
     <tr>
-      <td><input type="text" value="${c.name}" onchange="dmCols[${i}].name=this.value"></td>
-      <td><select onchange="dmCols[${i}].data_type=this.value">
-        ${['VARCHAR','NUMBER','INTEGER','BIGINT','FLOAT','DOUBLE','DECIMAL','BOOLEAN','DATE','TIMESTAMP'].map(t=>`<option ${c.data_type===t?'selected':''}>${t}</option>`).join('')}
-      </select></td>
-      <td style="text-align:center;"><input type="checkbox" ${c.is_primary_key?'checked':''} onchange="dmCols[${i}].is_primary_key=this.checked"></td>
-      <td style="text-align:center;"><input type="checkbox" ${c.nullable?'checked':''} onchange="dmCols[${i}].nullable=this.checked"></td>
-      <td><input type="text" value="${c.source_expression||''}" placeholder="expr or leave blank" onchange="dmCols[${i}].source_expression=this.value"></td>
+      <td><input type="text" value="${dmAttr(c.name)}" onchange="dmSetCol(${i},'name',this.value)"></td>
+      <td><select onchange="dmSetCol(${i},'data_type',this.value)">${DM_TYPES.map(t=>`<option ${String(c.data_type).toUpperCase()===t?'selected':''}>${t}</option>`).join('')}</select></td>
+      <td><input type="number" min="1" value="${c.precision ?? ''}" onchange="dmSetCol(${i},'precision',this.value)" style="width:80px;"></td>
+      <td><input type="number" min="0" value="${c.scale ?? ''}" onchange="dmSetCol(${i},'scale',this.value)" style="width:64px;"></td>
+      <td style="text-align:center;"><input type="checkbox" ${c.is_primary_key?'checked':''} onchange="dmSetCol(${i},'is_primary_key',this.checked)"></td>
+      <td style="text-align:center;"><input type="checkbox" ${c.nullable?'checked':''} onchange="dmSetCol(${i},'nullable',this.checked)"></td>
+      <td><input type="text" value="${dmAttr(c.source_expression||'')}" placeholder="SILVER.T.[col] or expression" onchange="dmSetCol(${i},'source_expression',this.value)" style="min-width:220px;"></td>
+      <td><select onchange="dmSetCol(${i},'aggregation',this.value)">${DM_AGGS.map(a=>`<option value="${a}" ${(c.aggregation||'')===a?'selected':''}>${a ? a.replace('_',' ') : '—'}</option>`).join('')}</select></td>
+      <td><input type="text" value="${dmAttr(c.fk_references||'')}" placeholder="GOLD.DIM_X.X_KEY" onchange="dmSetCol(${i},'fk_references',this.value)" style="min-width:160px;"></td>
       <td><button class="btn btn-outline" style="padding:2px 6px;" onclick="dmCols.splice(${i},1); dmRenderCols();"><span class="material-icons-outlined" style="font-size:14px;">close</span></button></td>
-    </tr>`).join('') || '<tr><td colspan="6" style="color:#94A3B8;">No columns yet.</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="10" style="color:#94A3B8;">No columns yet.</td></tr>';
 }
-function dmAddRel() { dmRels.push({from_table:'', from_column:'', join_type:'INNER', to_table:'', to_column:''}); dmRenderRels(); }
+function dmAddRel() { dmRels.push({from_table:'', from_column:'', join_type:'INNER', to_table:'', to_column:'', cardinality:'many-to-one'}); dmRenderRels(); }
+function dmSetRelSide(i, side, value) {
+  const p = value.trim().split('.'); const col = p.pop();
+  dmRels[i][side + '_column'] = col || ''; dmRels[i][side + '_table'] = p.join('.');
+}
 function dmRenderRels() {
-  document.getElementById('dmRelsBody').innerHTML = dmRels.map((r,i) => {
-    const fromVal = [r.from_table, r.from_column].filter(Boolean).join('.');
-    const toVal = [r.to_table, r.to_column].filter(Boolean).join('.');
-    return `
+  document.getElementById('dmRelsBody').innerHTML = dmRels.map((r,i) => `
     <tr>
-      <td><input type="text" placeholder="SILVER.A.col" value="${fromVal}"
-        onchange="const p=this.value.split('.'); dmRels[${i}].from_column=p.pop(); dmRels[${i}].from_table=p.join('.');"></td>
+      <td><input type="text" placeholder="SILVER.A.col" value="${dmAttr([r.from_table, r.from_column].filter(Boolean).join('.'))}" onchange="dmSetRelSide(${i},'from',this.value)"></td>
       <td><select onchange="dmRels[${i}].join_type=this.value">${['INNER','LEFT','RIGHT','FULL'].map(j=>`<option ${r.join_type===j?'selected':''}>${j}</option>`).join('')}</select></td>
-      <td><input type="text" placeholder="SILVER.B.col" value="${toVal}"
-        onchange="const p=this.value.split('.'); dmRels[${i}].to_column=p.pop(); dmRels[${i}].to_table=p.join('.');"></td>
+      <td><input type="text" placeholder="SILVER.B.col" value="${dmAttr([r.to_table, r.to_column].filter(Boolean).join('.'))}" onchange="dmSetRelSide(${i},'to',this.value)"></td>
+      <td><select onchange="dmRels[${i}].cardinality=this.value">${['many-to-one','one-to-one','one-to-many','many-to-many'].map(c=>`<option ${r.cardinality===c?'selected':''}>${c}</option>`).join('')}</select></td>
       <td><button class="btn btn-outline" style="padding:2px 6px;" onclick="dmRels.splice(${i},1); dmRenderRels();"><span class="material-icons-outlined" style="font-size:14px;">close</span></button></td>
-    </tr>`;
-  }).join('') || '<tr><td colspan="4" style="color:#94A3B8;">No relationships yet.</td></tr>';
+    </tr>`).join('') || '<tr><td colspan="5" style="color:#94A3B8;">No joins yet.</td></tr>';
 }
-
 function dmEdit(id) {
   const m = dmModels.find(x => x.model_id === id);
   if (!m) return;
@@ -306,10 +437,12 @@ function dmEdit(id) {
   document.getElementById('dmGroupBy').value = (m.group_by_columns||[]).join(', ');
   dmRenderCols(); dmRenderRels();
   document.getElementById('dmCreateCard').style.display = '';
+  document.getElementById('dmCreateCard').scrollIntoView({behavior:'smooth', block:'start'});
 }
 async function dmDelete(id) {
-  if (!confirm('Delete this model?')) return;
-  await fetch(DM_API + '/' + CID + '/models/' + id, {method:'DELETE'});
+  const m = dmModels.find(x => x.model_id === id);
+  if (!confirm(`Delete model ${m ? m.name : ''} and its test cases?`)) return;
+  try { await dmFetch(DM_API + '/' + CID + '/models/' + id, {method:'DELETE'}); } catch (e) { alert(e.message); }
   dmLoadModels();
 }
 async function dmSaveModel() {
@@ -320,103 +453,230 @@ async function dmSaveModel() {
     model_type: document.getElementById('dmType').value,
     description: document.getElementById('dmDesc').value.trim(),
     source_tables: document.getElementById('dmSourceTables').value.split(',').map(s=>s.trim()).filter(Boolean),
-    columns: dmCols, relationships: dmRels,
+    columns: dmCols.filter(c => (c.name||'').trim()).map(c => ({...c, name: c.name.trim(), source_expression: c.source_expression || null})),
+    relationships: dmRels.filter(r => r.from_table && r.to_table),
     filter_conditions: document.getElementById('dmFilters').value.split('\n').map(s=>s.trim()).filter(Boolean),
     group_by_columns: document.getElementById('dmGroupBy').value.split(',').map(s=>s.trim()).filter(Boolean),
   };
-  if (!payload.name) { st.innerHTML = '<span style="color:#E74C3C">Name is required.</span>'; return; }
-  st.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Saving…</span>';
+  if (!payload.name) { st.innerHTML = dmMsg('err', 'Name is required.'); return; }
+  const existing = dmEditId && dmModels.find(x => x.model_id === dmEditId);
+  if (existing && existing.tags) payload.tags = existing.tags;
+  st.innerHTML = dmMsg('busy', 'Saving…');
   try {
     const url = dmEditId ? DM_API + '/' + CID + '/models/' + dmEditId : DM_API + '/' + CID + '/models';
-    const r = await fetch(url, { method: dmEditId ? 'PUT' : 'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
-    if (!r.ok) throw new Error('Save failed');
-    st.innerHTML = '<span style="color:#2ECC71">&#10003; Saved.</span>';
+    await dmFetch(url, { method: dmEditId ? 'PUT' : 'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    st.innerHTML = dmMsg('ok', 'Saved.');
     dmCloseCreate(); dmLoadModels();
-  } catch (e) {
-    st.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
-  }
+  } catch (e) { st.innerHTML = dmMsg('err', e.message); }
+}
+
+/* ── Demo ── */
+function dmUpdateDemoButtons() {
+  const has = dmModels.some(dmIsDemo);
+  document.getElementById('dmDemoRemoveBtn').style.display = has ? '' : 'none';
+  document.getElementById('dmDemoLoadBtn').innerHTML = `<span class="material-icons-outlined" style="font-size:16px">${has ? 'restart_alt' : 'download'}</span> ${has ? 'Reset demo' : 'Load demo'}`;
+}
+async function dmDemoLoad() {
+  const st = document.getElementById('dmDemoStatus');
+  if (dmModels.some(dmIsDemo) && !confirm('Reset the demo? Demo models and test results are recreated; your own models are not touched.')) return;
+  st.innerHTML = dmMsg('busy', 'Loading demo models…');
+  try {
+    const d = await dmFetch(DM_API + '/' + CID + '/demo/load', {method:'POST'});
+    st.innerHTML = dmMsg('ok', `Loaded ${d.models} demo models and ${d.test_cases} test cases. Click "Run demo end-to-end" to build and test them.`);
+    document.getElementById('dmDemoResult').style.display = 'none';
+    await dmLoadModels();
+  } catch (e) { st.innerHTML = dmMsg('err', e.message); }
+}
+async function dmDemoRun() {
+  const st = document.getElementById('dmDemoStatus');
+  const out = document.getElementById('dmDemoResult');
+  st.innerHTML = dmMsg('busy', 'Building every demo model in the sandbox and running all tests…');
+  try {
+    const d = await dmFetch(DM_API + '/' + CID + '/demo/run', {method:'POST'});
+    const c = d.test_counts || {};
+    st.innerHTML = dmMsg('ok', `Built ${d.steps.filter(s=>s.success).length}/${d.steps.length} models · tests: ${c.pass||0} passed, ${c.fail||0} failed, ${c.error||0} errors.`);
+    out.innerHTML = `
+      <div style="font-size:0.8rem; font-weight:600; color:#475569; margin-bottom:6px;">1 · Build order (dimensions → fact → aggregate → view)</div>
+      <div class="dm-steps">${d.steps.map((s,i) => `<div class="dm-step"><div><span class="dm-type dm-t-${dmAttr(s.type)}">${dmEsc(s.type)}</span> <strong>${i+1}. ${dmEsc(s.model)}</strong></div>
+        <div style="color:${s.success ? '#16A34A' : '#DC2626'}; margin-top:4px;">${s.success ? '&#10003; ' + s.rows + ' rows' : '&#10007; ' + dmEsc(s.message)}</div></div>`).join('')}</div>
+      <div style="font-size:0.8rem; font-weight:600; color:#475569; margin:12px 0 6px;">2 · Data-quality tests</div>
+      <div class="dm-steps">${d.tests.map(t => `<div class="dm-step"><span class="tc-badge tc-b-${dmAttr(t.status)}">${dmEsc(t.status)}</span> ${dmEsc(t.name)}
+        <div style="color:#94A3B8; font-size:0.72rem; margin-top:3px;">${dmEsc(t.message)}</div></div>`).join('')}</div>
+      <div class="dm-sub" style="margin-top:10px;">Next: open <a href="#" onclick="dmGotoTab('er');return false;">Relationships (ER)</a>, <a href="#" onclick="dmGotoTab('sql');return false;">SQL Preview</a> or <a href="#" onclick="dmGotoTab('data');return false;">Data Preview</a>. The one failing test is intentional: order 5010 belongs to a customer that does not exist.</div>`;
+    out.style.display = '';
+    await dmLoadModels();
+  } catch (e) { st.innerHTML = dmMsg('err', e.message); }
+}
+async function dmDemoRemove() {
+  if (!confirm('Remove all demo models, demo test cases and the demo sandbox? Your own models are not touched.')) return;
+  const st = document.getElementById('dmDemoStatus');
+  try {
+    const d = await dmFetch(DM_API + '/' + CID + '/demo', {method:'DELETE'});
+    st.innerHTML = dmMsg('ok', `Removed ${d.models_removed} demo models and ${d.tests_removed} test cases.`);
+    document.getElementById('dmDemoResult').style.display = 'none';
+    await dmLoadModels();
+  } catch (e) { st.innerHTML = dmMsg('err', e.message); }
 }
 
 /* ── Catalog ── */
 async function dmLoadCatalog() {
   const st = document.getElementById('dmCatalogStatus');
-  st.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Loading Silver catalog…</span>';
+  st.innerHTML = dmMsg('busy', 'Loading Silver catalog…');
   try {
-    const r = await fetch(DM_API + '/' + CID + '/catalog');
-    const d = await r.json();
-    document.getElementById('dmCatalogTables').innerHTML = (d.tables||[]).map(t =>
-      `<div class="cat-item" onclick="dmLoadCatalogCols('${t.table_name}', this)">${t.table_name}</div>`
-    ).join('') || '<p style="color:#94A3B8; font-size:0.82rem;">No Silver tables found. Run Data Movement first.</p>';
-    st.innerHTML = '<span style="color:#2ECC71">&#10003; ' + (d.tables||[]).length + ' Silver table(s) found.</span>';
-  } catch (e) {
-    st.innerHTML = '<span style="color:#E74C3C">&#10007; Failed to load catalog.</span>';
-  }
+    const d = await dmFetch(DM_API + '/' + CID + '/catalog');
+    const tables = d.tables || [];
+    document.getElementById('dmCatalogTables').innerHTML = tables.map(t =>
+      `<div class="cat-item" data-table="${dmAttr(t.table_name)}" onclick="dmLoadCatalogCols(this.dataset.table, this)"><span>${dmEsc(t.table_name)}</span>${t.row_count != null ? `<span style="color:#94A3B8;">${t.row_count} rows</span>` : ''}</div>`
+    ).join('') || '<p style="color:#94A3B8; font-size:0.82rem;">No Silver tables found. Run Data Migration first, or load the demo.</p>';
+    st.innerHTML = dmMsg('ok', tables.length + ' table(s) found.');
+  } catch (e) { st.innerHTML = dmMsg('err', 'Failed to load catalog: ' + e.message); }
 }
 async function dmLoadCatalogCols(table, el) {
   document.querySelectorAll('.cat-item').forEach(x => x.classList.remove('active'));
   if (el) el.classList.add('active');
-  document.getElementById('dmCatalogColsTitle').textContent = 'Columns — SILVER.' + table;
+  document.getElementById('dmCatalogColsTitle').textContent = 'Columns — ' + (table.includes('.') ? table : 'SILVER.' + table);
+  document.getElementById('dmCatalogRows').innerHTML = '';
   try {
-    const r = await fetch(DM_API + '/' + CID + '/catalog/columns?table=' + encodeURIComponent(table));
-    const cols = await r.json();
-    document.getElementById('dmCatalogCols').innerHTML = '<table class="gv-table"><thead><tr><th>Column</th><th>Type</th></tr></thead><tbody>' +
-      cols.map(c => `<tr><td>${c.column_name}</td><td>${c.data_type}</td></tr>`).join('') + '</tbody></table>';
-  } catch (e) {}
+    const cols = await dmFetch(DM_API + '/' + CID + '/catalog/columns?table=' + encodeURIComponent(table));
+    document.getElementById('dmCatalogCols').innerHTML = '<table class="gv-table"><thead><tr><th>#</th><th>Column</th><th>Type</th></tr></thead><tbody>' +
+      cols.map(c => `<tr><td style="color:#94A3B8;">${c.ordinal}</td><td>${dmEsc(c.column_name)}</td><td>${dmEsc(c.data_type)}</td></tr>`).join('') + '</tbody></table>';
+    if (table.toUpperCase().startsWith('SILVER_DEMO.')) {
+      const p = await dmFetch(DM_API + '/' + CID + '/catalog/preview?table=' + encodeURIComponent(table));
+      document.getElementById('dmCatalogRows').innerHTML = p.available ? '<h4 style="font-size:0.85rem;">Sample rows</h4>' + dmGrid(p) : '';
+    }
+  } catch (e) { document.getElementById('dmCatalogCols').innerHTML = dmMsg('err', e.message); }
 }
 
-/* ── ER ── */
-function dmRenderEr() {
-  const rels = dmModels.flatMap(m => (m.relationships||[]).map(r => ({...r, model: m.name})));
-  document.getElementById('dmEr').innerHTML = rels.length ? '<table class="gv-table"><thead><tr><th>Model</th><th>From</th><th>Join</th><th>To</th></tr></thead><tbody>' +
-    rels.map(r => `<tr><td>${r.model}</td><td>${r.from_table}.${r.from_column}</td><td>${r.join_type}</td><td>${r.to_table}.${r.to_column}</td></tr>`).join('') +
-    '</tbody></table>' : '<span style="color:#94A3B8;">No relationships defined yet.</span>';
+/* ── ER diagram ── */
+async function dmLoadEr() {
+  try {
+    const d = await dmFetch(DM_API + '/' + CID + '/er-diagram');
+    dmDrawEr(d);
+    const rels = d.relationships || [];
+    document.getElementById('dmEr').innerHTML = rels.length ? '<table class="gv-table"><thead><tr><th>Kind</th><th>From</th><th></th><th>To</th><th>Cardinality</th></tr></thead><tbody>' +
+      rels.map(r => `<tr><td>${r.kind === 'fk' ? '<span style="color:#D30E8C; font-weight:600;">Foreign key</span>' : 'Join (' + dmEsc(r.join_type) + ')'}</td>
+        <td>${dmEsc(r.from_table)}.<strong>${dmEsc(r.from_column)}</strong></td><td>&rarr;</td>
+        <td>${dmEsc(r.to_table)}.<strong>${dmEsc(r.to_column)}</strong></td><td>${dmEsc(r.cardinality)}</td></tr>`).join('') +
+      '</tbody></table>' : '<span style="color:#94A3B8;">No relationships defined yet.</span>';
+  } catch (e) { document.getElementById('dmErSvg').innerHTML = '<div style="padding:16px;">' + dmMsg('err', e.message) + '</div>'; }
+}
+function dmDrawEr(d) {
+  const host = document.getElementById('dmErSvg');
+  const tables = d.tables || [];
+  if (!tables.length) { host.innerHTML = '<div style="padding:24px; color:#94A3B8;">No models yet — load the demo to see a star schema.</div>'; return; }
+  const colors = {dimension:'#4F93D9', fact:'#9B59B6', aggregate:'#1ABC9C', view:'#E67E22', materialized_view:'#E67E22'};
+  const lanes = {dimension:0, fact:1, aggregate:2, view:2, materialized_view:2};
+  const W = 250, HEAD = 30, ROW = 18, GAP = 26, LANE_X = [30, 380, 730];
+  const laneY = [24, 24, 24], pos = {};
+  // Facts go in the middle; dimensions left; aggregates and views right.
+  [...tables].sort((a,b) => (lanes[a.type]??1) - (lanes[b.type]??1)).forEach(t => {
+    const lane = lanes[t.type] ?? 1, h = HEAD + Math.max(1, t.columns.length) * ROW + 8;
+    pos[t.id] = {x: LANE_X[lane], y: laneY[lane], h, t};
+    laneY[lane] += h + GAP;
+  });
+  // Center the fact lane vertically against the dimensions.
+  const height = Math.max(...laneY) + 10;
+  const factIds = Object.values(pos).filter(p => (lanes[p.t.type] ?? 1) === 1);
+  const offset = Math.max(0, (height - laneY[1]) / 2);
+  factIds.forEach(p => p.y += offset);
+  const colY = (p, name) => { const i = p.t.columns.findIndex(c => c.name === name); return p.y + HEAD + (i < 0 ? 0 : i) * ROW + ROW / 2 + 2; };
+  let edges = '';
+  (d.relationships || []).forEach(r => {
+    const a = pos[r.from_id], b = pos[r.to_id];
+    if (!a || !b || a === b) return;
+    const ay = colY(a, r.from_column), by = colY(b, r.to_column);
+    const aRight = a.x < b.x, ax = aRight ? a.x + W : a.x, bx = aRight ? b.x : b.x + W;
+    const mid = (ax + bx) / 2;
+    const fk = r.kind === 'fk';
+    edges += `<path d="M${ax},${ay} C${mid},${ay} ${mid},${by} ${bx},${by}" fill="none" stroke="${fk ? '#D30E8C' : '#94A3B8'}" stroke-width="${fk ? 1.8 : 1.4}" ${fk ? '' : 'stroke-dasharray="5 4"'} opacity="0.85"><title>${dmEsc(r.from_table + '.' + r.from_column + ' → ' + r.to_table + '.' + r.to_column)}</title></path>
+      <circle cx="${bx}" cy="${by}" r="3.5" fill="${fk ? '#D30E8C' : '#94A3B8'}"/>`;
+  });
+  let boxes = '';
+  Object.values(pos).forEach(p => {
+    const t = p.t, c = colors[t.type] || '#64748B';
+    boxes += `<g><rect x="${p.x}" y="${p.y}" width="${W}" height="${p.h}" rx="10" fill="#fff" stroke="${c}" stroke-width="1.5"/>
+      <path d="M${p.x},${p.y + 10} a10,10 0 0 1 10,-10 h${W - 20} a10,10 0 0 1 10,10 v${HEAD - 10} h-${W} z" fill="${c}"/>
+      <text x="${p.x + 10}" y="${p.y + 20}" fill="#fff" font-size="12.5" font-weight="700">${dmEsc(t.name)}</text>
+      <text x="${p.x + W - 10}" y="${p.y + 20}" fill="#fff" font-size="10" text-anchor="end" opacity="0.9">${dmEsc(t.type.replace('_',' '))}${t.deployed ? ' ✓' : ''}</text>`;
+    t.columns.forEach((col, i) => {
+      const y = p.y + HEAD + i * ROW + 14;
+      const key = col.pk ? '🔑 ' : col.fk ? '🔗 ' : col.agg ? 'Σ ' : '';
+      boxes += `<text x="${p.x + 10}" y="${y}" font-size="11" fill="#1E293B" font-weight="${col.pk ? 700 : 400}">${key}${dmEsc(col.name)}</text>
+        <text x="${p.x + W - 10}" y="${y}" font-size="10" fill="#94A3B8" text-anchor="end">${dmEsc(col.agg ? col.agg : col.type)}</text>`;
+    });
+    boxes += '</g>';
+  });
+  host.innerHTML = `<svg width="${LANE_X[2] + W + 30}" height="${height}" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial, sans-serif">${edges}${boxes}</svg>`;
 }
 
 /* ── SQL Preview & Deploy ── */
-function dmPopulateSqlSelect() {
-  const sel = document.getElementById('dmSqlModelSelect');
-  sel.innerHTML = dmModels.map(m => `<option value="${m.model_id}">${m.name}</option>`).join('');
-  if (dmModels.length) dmPreviewSql();
+function dmFillSelect(id) {
+  const sel = document.getElementById(id), keep = sel.value;
+  sel.innerHTML = dmModels.map(m => `<option value="${dmAttr(m.model_id)}">${dmEsc(m.name)}${dmIsDemo(m) ? ' (demo)' : ''}</option>`).join('') || '<option value="">— no models yet —</option>';
+  if (keep && dmModels.some(m => m.model_id === keep)) sel.value = keep;
 }
+function dmPopulateSqlSelect() { dmFillSelect('dmSqlModelSelect'); if (dmModels.length) dmPreviewSql(); }
 async function dmPreviewSql() {
   const id = document.getElementById('dmSqlModelSelect').value;
   if (!id) return;
+  const m = dmModels.find(x => x.model_id === id);
+  const demo = dmIsDemo(m);
+  document.getElementById('dmDeployLabel').textContent = demo ? 'Build in demo sandbox' : 'Deploy to Gold Warehouse';
+  document.getElementById('dmSqlTarget').innerHTML = demo
+    ? 'Target: <strong>demo sandbox</strong> (your Fabric Warehouse is not touched)'
+    : 'Target: <strong>Fabric Gold Warehouse</strong> — deploy creates the ' + (m && m.model_type === 'view' ? 'view' : 'table (DDL only)');
+  document.getElementById('dmDeployStatus').innerHTML = '';
   try {
-    const r = await fetch(DM_API + '/' + CID + '/models/' + id + '/generate-sql', {method:'POST'});
-    const d = await r.json();
+    const d = await dmFetch(DM_API + '/' + CID + '/models/' + id + '/generate-sql', {method:'POST'});
     document.getElementById('dmDdl').textContent = d.ddl || '';
     document.getElementById('dmDml').textContent = d.dml || '';
-  } catch (e) {}
+  } catch (e) { document.getElementById('dmDdl').textContent = '-- ' + e.message; }
+}
+function dmCopy(id) {
+  const t = document.getElementById(id).textContent;
+  navigator.clipboard.writeText(t).then(() => { document.getElementById('dmDeployStatus').innerHTML = dmMsg('ok', 'Copied.'); });
 }
 async function dmDeploy() {
   const id = document.getElementById('dmSqlModelSelect').value;
   const st = document.getElementById('dmDeployStatus');
   if (!id) return;
-  if (!confirm('Deploy this table DDL to the Fabric Gold Warehouse?')) return;
-  st.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Deploying…</span>';
+  const m = dmModels.find(x => x.model_id === id);
+  const demo = dmIsDemo(m);
+  if (!demo && !confirm(`Deploy ${m ? m.name : 'this model'} to the Fabric Gold Warehouse? An existing object with the same name is replaced.`)) return;
+  st.innerHTML = dmMsg('busy', demo ? 'Building in the sandbox…' : 'Deploying…');
   try {
-    const r = await fetch(DM_API + '/' + CID + '/models/' + id + '/deploy', {method:'POST'});
-    const d = await r.json();
-    st.innerHTML = r.ok
-      ? '<span style="color:#2ECC71">&#10003; ' + d.message + '</span>'
-      : '<span style="color:#E74C3C">&#10007; ' + (d.detail||'Deploy failed') + '</span>';
-    dmLoadModels();
-  } catch (e) {
-    st.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
-  }
+    const d = await dmFetch(DM_API + '/' + CID + '/models/' + id + '/deploy', {method:'POST'});
+    st.innerHTML = dmMsg('ok', d.message);
+    await dmLoadModels();
+  } catch (e) { st.innerHTML = dmMsg('err', e.message); }
 }
 
-document.addEventListener('DOMContentLoaded', () => { dmLoadModels(); });
+/* ── Data preview ── */
+function dmPopulateDataSelect() { dmFillSelect('dmDataModelSelect'); if (dmModels.length) dmLoadPreview(); }
+function dmGrid(p) {
+  const fmt = v => v === null || v === undefined ? '<span style="color:#CBD5E1;">NULL</span>' : dmEsc(typeof v === 'number' && !Number.isInteger(v) ? v.toFixed(2) : v);
+  return `<table class="gv-table"><thead><tr>${p.columns.map(c => `<th>${dmEsc(c)}</th>`).join('')}</tr></thead><tbody>` +
+    p.rows.map(r => `<tr>${r.map(v => `<td>${fmt(v)}</td>`).join('')}</tr>`).join('') + '</tbody></table>';
+}
+async function dmLoadPreview() {
+  const id = document.getElementById('dmDataModelSelect').value;
+  const st = document.getElementById('dmDataStatus'), out = document.getElementById('dmDataTable');
+  if (!id) return;
+  st.innerHTML = dmMsg('busy', 'Loading rows…'); out.innerHTML = '';
+  try {
+    const p = await dmFetch(DM_API + '/' + CID + '/models/' + id + '/preview?limit=50');
+    if (!p.available) { st.innerHTML = dmMsg('info', p.message); return; }
+    st.innerHTML = dmMsg('ok', `${p.rows.length} of ${p.total_rows ?? p.rows.length} rows · ${p.source}`);
+    out.innerHTML = dmGrid(p);
+  } catch (e) { st.innerHTML = dmMsg('err', e.message); }
+}
 
 /* ── Test Cases ── */
-let tcCases = [];
-
 function dmPopulateTestModelSelect() {
   const sel = document.getElementById('tcModelSelect');
-  sel.innerHTML = dmModels.map(m => `<option value="${m.model_id}">${m.name}${m.is_deployed ? '' : ' (not deployed)'}</option>`).join('')
+  sel.innerHTML = dmModels.map(m => `<option value="${dmAttr(m.model_id)}">${dmEsc(m.name)}${m.is_deployed ? '' : ' (not deployed)'}</option>`).join('')
     || '<option value="">— no models yet —</option>';
 }
-
 function dmTcRuleChange() {
   const rule = document.getElementById('tcRuleType').value;
   document.getElementById('tcRowCountFields').style.display = rule === 'row_count' ? '' : 'none';
@@ -424,40 +684,41 @@ function dmTcRuleChange() {
   document.getElementById('tcRefFields').style.display = rule === 'referential_integrity' ? '' : 'none';
   document.getElementById('tcSqlFields').style.display = rule === 'custom_sql' ? '' : 'none';
 }
-
-async function dmLoadTestCases() {
+async function dmLoadTestCases(quiet) {
   try {
-    const r = await fetch(DM_API + '/' + CID + '/test-cases');
-    tcCases = await r.json();
+    tcCases = await dmFetch(DM_API + '/' + CID + '/test-cases');
     dmRenderTestCases();
-  } catch (e) {}
+  } catch (e) { if (!quiet) document.getElementById('tcBody').innerHTML = `<tr><td colspan="7">${dmMsg('err', e.message)}</td></tr>`; }
 }
-
 function dmRenderTestCases() {
   const modelName = id => { const m = dmModels.find(x => x.model_id === id); return m ? m.name : id; };
   const ruleLabel = { row_count:'Row Count', not_null:'Not Null', unique:'Uniqueness', referential_integrity:'Referential Integrity', custom_sql:'Custom SQL' };
   const details = t => {
-    if (t.rule_type === 'row_count') return `&ge; ${t.expected_value||0} rows`;
-    if (t.rule_type === 'not_null' || t.rule_type === 'unique') return t.column_name || '';
-    if (t.rule_type === 'referential_integrity') return `${t.column_name||''} &rarr; ${t.ref_table||''}.${t.ref_column||t.column_name||''}`;
-    return 'custom';
+    if (t.rule_type === 'row_count') return `&ge; ${dmEsc(t.expected_value||0)} rows`;
+    if (t.rule_type === 'not_null' || t.rule_type === 'unique') return dmEsc(t.column_name || '');
+    if (t.rule_type === 'referential_integrity') return `${dmEsc(t.column_name||'')} &rarr; ${dmEsc(t.ref_table||'')}.${dmEsc(t.ref_column||t.column_name||'')}`;
+    return `<code style="font-size:0.7rem;">${dmEsc((t.sql_expression||'').slice(0, 90))}${(t.sql_expression||'').length > 90 ? '…' : ''}</code>`;
   };
+  const pass = tcCases.filter(t => t.status === 'pass').length, fail = tcCases.filter(t => t.status === 'fail').length,
+        err = tcCases.filter(t => t.status === 'error').length;
+  document.getElementById('dmTestsKpi').textContent = `${pass} / ${tcCases.length}`;
+  document.getElementById('dmTestsKpi').style.color = fail || err ? '#DC2626' : (pass ? '#16A34A' : '');
+  document.getElementById('tcCounts').textContent = tcCases.length ? `· ${pass} passed, ${fail} failed, ${err} errors, ${tcCases.length - pass - fail - err} not run` : '';
   document.getElementById('tcBody').innerHTML = tcCases.map(t => `
     <tr>
-      <td>${modelName(t.model_id)}</td>
-      <td style="font-weight:600;">${t.name}</td>
-      <td>${ruleLabel[t.rule_type]||t.rule_type}</td>
+      <td>${dmEsc(modelName(t.model_id))}</td>
+      <td style="font-weight:600;">${dmEsc(t.name)}</td>
+      <td>${ruleLabel[t.rule_type]||dmEsc(t.rule_type)}</td>
       <td style="font-size:0.78rem; color:#718096;">${details(t)}</td>
-      <td><span class="tc-badge tc-b-${t.status}">${t.status.replace('_',' ')}</span>
-        ${t.message ? `<div style="font-size:0.72rem; color:#94A3B8; margin-top:2px;">${t.message}</div>` : ''}</td>
+      <td><span class="tc-badge tc-b-${dmAttr(t.status)}">${dmEsc(t.status.replace('_',' '))}</span>
+        ${t.message ? `<div style="font-size:0.72rem; color:#94A3B8; margin-top:2px;">${dmEsc(t.message)}</div>` : ''}</td>
       <td style="font-size:0.76rem; color:#94A3B8;">${t.last_run_at ? new Date(t.last_run_at).toLocaleString() : '—'}</td>
       <td style="white-space:nowrap;">
-        <button class="btn btn-outline" style="padding:3px 8px; font-size:0.72rem;" onclick="dmRunTestCase('${t.test_id}')" title="Run"><span class="material-icons-outlined" style="font-size:14px;">play_arrow</span></button>
-        <button class="btn btn-outline" style="padding:3px 8px; font-size:0.72rem; color:#E74C3C;" onclick="dmDeleteTestCase('${t.test_id}')" title="Delete"><span class="material-icons-outlined" style="font-size:14px;">delete</span></button>
+        <button class="btn btn-outline dm-mini write-action" onclick="dmRunTestCase('${dmAttr(t.test_id)}')" title="Run"><span class="material-icons-outlined" style="font-size:14px;">play_arrow</span></button>
+        <button class="btn btn-outline dm-mini write-action" style="color:#E74C3C;" onclick="dmDeleteTestCase('${dmAttr(t.test_id)}')" title="Delete"><span class="material-icons-outlined" style="font-size:14px;">delete</span></button>
       </td>
     </tr>`).join('') || '<tr><td colspan="7" style="color:#94A3B8;">No test cases yet.</td></tr>';
 }
-
 async function dmAddTestCase() {
   const st = document.getElementById('tcAddStatus');
   const rule = document.getElementById('tcRuleType').value;
@@ -471,35 +732,36 @@ async function dmAddTestCase() {
     ref_column: document.getElementById('tcRefColumn').value.trim() || null,
     sql_expression: document.getElementById('tcSqlExpression').value.trim() || null,
   };
-  if (!payload.model_id) { st.innerHTML = '<span style="color:#E74C3C">Select a model first.</span>'; return; }
-  if (!payload.name) { st.innerHTML = '<span style="color:#E74C3C">Name is required.</span>'; return; }
-  st.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Saving…</span>';
+  if (!payload.model_id) { st.innerHTML = dmMsg('err', 'Select a model first.'); return; }
+  if (!payload.name) { st.innerHTML = dmMsg('err', 'Name is required.'); return; }
+  st.innerHTML = dmMsg('busy', 'Saving…');
   try {
-    const r = await fetch(DM_API + '/' + CID + '/test-cases', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
-    if (!r.ok) throw new Error('Save failed');
-    st.innerHTML = '<span style="color:#2ECC71">&#10003; Added.</span>';
+    await dmFetch(DM_API + '/' + CID + '/test-cases', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(payload) });
+    st.innerHTML = dmMsg('ok', 'Added.');
     document.getElementById('tcName').value = '';
     dmLoadTestCases();
-  } catch (e) {
-    st.innerHTML = '<span style="color:#E74C3C">&#10007; ' + e.message + '</span>';
-  }
+  } catch (e) { st.innerHTML = dmMsg('err', e.message); }
 }
-
 async function dmRunTestCase(id) {
   try {
-    const r = await fetch(DM_API + '/' + CID + '/test-cases/' + id + '/run', { method:'POST' });
-    const d = await r.json();
+    const d = await dmFetch(DM_API + '/' + CID + '/test-cases/' + id + '/run', { method:'POST' });
     const i = tcCases.findIndex(t => t.test_id === id);
     if (i >= 0) tcCases[i] = d;
     dmRenderTestCases();
-  } catch (e) {}
+  } catch (e) { alert(e.message); }
 }
-
+async function dmRunAllTests() {
+  document.getElementById('tcCounts').innerHTML = dmMsg('busy', 'Running all tests…');
+  try { tcCases = await dmFetch(DM_API + '/' + CID + '/test-cases/run-all', { method:'POST' }); } catch (e) { alert(e.message); }
+  dmRenderTestCases();
+}
 async function dmDeleteTestCase(id) {
   if (!confirm('Delete this test case?')) return;
-  await fetch(DM_API + '/' + CID + '/test-cases/' + id, { method:'DELETE' });
+  try { await dmFetch(DM_API + '/' + CID + '/test-cases/' + id, { method:'DELETE' }); } catch (e) { alert(e.message); }
   dmLoadTestCases();
 }
+
+document.addEventListener('DOMContentLoaded', () => { dmRenderCols(); dmRenderRels(); dmLoadModels(); });
 </script>
 
 {% else %}
