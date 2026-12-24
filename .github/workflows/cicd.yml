@@ -1,0 +1,184 @@
+# CI/CD: dev -> prod.
+#   Pull request to main  -> run tests only.
+#   Push to main / manual -> test, build the image once in Azure Container Registry,
+#                            deploy it to dev and health-check it, then promote the
+#                            SAME image to prod once a reviewer approves the
+#                            "prod" environment (Settings > Environments > prod >
+#                            Required reviewers).
+#
+# Azure sign-in uses OpenID Connect (federated credentials on the
+# "Insight-Sync2fab-GitHub-CICD" app registration) - no passwords or secrets are stored.
+# GitHub presents ID-based subjects such as
+#   repo:sunilokbits@256567239/Insight-Sync2fab@1508559377:environment:dev   (and :prod)
+# which must match a federated credential on that app registration.
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "deploy/**"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write   # needed to request the OIDC token for Azure sign-in
+
+concurrency:
+  group: cicd-${{ github.ref }}
+  cancel-in-progress: false   # never cancel a deployment half-way
+
+env:
+  ACR_NAME: insightsync2fabacr
+  IMAGE_NAME: insight-sync2fab
+  PYTHON_VERSION: "3.11"
+  # Azure identifiers. These are IDs, not credentials: Azure only trusts this
+  # repo's "dev" and "prod" environments (OIDC), and the identity can only build
+  # in the registry and update the two web apps.
+  AZURE_CLIENT_ID: bcc7a0a7-05b3-4d2e-84c4-169e26a54f66
+  AZURE_TENANT_ID: 6c637512-c417-4e78-9d62-b61258e4b619
+  AZURE_SUBSCRIPTION_ID: 15ea86a2-d638-44be-a600-6dc6321ccd08
+  RESOURCE_GROUP: rg-westus3-t1-services-sandbox-Rakesh-001
+
+jobs:
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r backend/requirements.txt
+
+      - name: Run tests
+        working-directory: backend
+        env:
+          PYTEST_DISABLE_PLUGIN_AUTOLOAD: "1"
+        run: python -m pytest -q -p no:warnings
+
+  deploy-dev:
+    name: Build & deploy (dev)
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment:
+      name: dev
+      url: https://insight-sync2fab.azurewebsites.net
+    env:
+      WEBAPP_NAME: Insight-Sync2fab
+      SITE_URL: https://insight-sync2fab.azurewebsites.net
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Set image tag
+        id: tag
+        run: echo "tag=${GITHUB_SHA::7}-${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and push image (ACR Tasks)
+        run: |
+          az acr build \
+            --registry "$ACR_NAME" \
+            --image "$IMAGE_NAME:${{ steps.tag.outputs.tag }}" \
+            --image "$IMAGE_NAME:dev-latest" \
+            --file Dockerfile \
+            --platform linux/amd64 \
+            .
+
+      - name: Deploy image to dev
+        run: |
+          az webapp config set -g "$RESOURCE_GROUP" -n "$WEBAPP_NAME" \
+            --linux-fx-version "DOCKER|$ACR_NAME.azurecr.io/$IMAGE_NAME:${{ steps.tag.outputs.tag }}" \
+            --output none
+          deployed=$(az webapp config show -g "$RESOURCE_GROUP" -n "$WEBAPP_NAME" --query linuxFxVersion -o tsv)
+          echo "Dev web app now set to: $deployed"
+          [[ "$deployed" == *":${{ steps.tag.outputs.tag }}" ]]
+
+      - name: Smoke test (health endpoint)
+        run: |
+          # /api/health is the only path excluded from Entra sign-in.
+          for i in $(seq 1 36); do
+            body=$(curl -s --max-time 30 "$SITE_URL/api/health" || true)
+            echo "attempt $i: $body"
+            if [[ "$body" == *'"status":"ok"'* ]]; then exit 0; fi
+            sleep 10
+          done
+          echo "::error::Dev did not report healthy in time"; exit 1
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Dev deployment"
+            echo "- Image: \`$ACR_NAME.azurecr.io/$IMAGE_NAME:${{ steps.tag.outputs.tag }}\`"
+            echo "- Commit: \`${GITHUB_SHA::7}\`"
+            echo "- Site: $SITE_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  deploy-prod:
+    name: Promote to prod
+    needs: deploy-dev
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: prod     # add Required reviewers here so prod waits for approval
+      url: https://insight-sync2fab-prod.azurewebsites.net
+    env:
+      WEBAPP_NAME: Insight-Sync2fab-prod
+      SITE_URL: https://insight-sync2fab-prod.azurewebsites.net
+      TAG: ${{ needs.deploy-dev.outputs.tag }}
+    steps:
+      - name: Azure login (OIDC)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Deploy the dev-tested image to prod
+        run: |
+          [[ -n "$TAG" ]] || { echo "::error::No image tag from the dev stage"; exit 1; }
+          az webapp config set -g "$RESOURCE_GROUP" -n "$WEBAPP_NAME" \
+            --linux-fx-version "DOCKER|$ACR_NAME.azurecr.io/$IMAGE_NAME:$TAG" \
+            --output none
+          deployed=$(az webapp config show -g "$RESOURCE_GROUP" -n "$WEBAPP_NAME" --query linuxFxVersion -o tsv)
+          echo "Prod web app now set to: $deployed"
+          [[ "$deployed" == *":$TAG" ]]
+
+      - name: Smoke test (health endpoint)
+        run: |
+          for i in $(seq 1 36); do
+            body=$(curl -s --max-time 30 "$SITE_URL/api/health" || true)
+            echo "attempt $i: $body"
+            if [[ "$body" == *'"status":"ok"'* ]]; then exit 0; fi
+            sleep 10
+          done
+          echo "::error::Prod did not report healthy in time"; exit 1
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Prod deployment"
+            echo "- Image: \`$ACR_NAME.azurecr.io/$IMAGE_NAME:$TAG\`"
+            echo "- Commit: \`${GITHUB_SHA::7}\`"
+            echo "- Site: $SITE_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
