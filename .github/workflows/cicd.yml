@@ -22,6 +22,11 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+    inputs:
+      fabric_only:
+        description: "Deploy only the Fabric App (skip the Azure web app deploy)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -69,7 +74,9 @@ jobs:
   deploy-dev:
     name: Build & deploy (dev)
     needs: test
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    # inputs.fabric_only is only ever true on a manual "Run workflow" with that box ticked;
+    # on a push it is empty, so pushes deploy to dev exactly as before.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && !inputs.fabric_only
     runs-on: ubuntu-latest
     timeout-minutes: 45
     environment:
@@ -151,8 +158,15 @@ jobs:
     env:
       FABRIC_WORKSPACE_ID: 533e7c1a-d377-4b40-9d26-b6957653045c   # [Dev] MS Fabric Offshore Development
       RAYFIN_CLI_VERSION: 2.1.0
-      CLIENT_ID: ${{ secrets.FABRIC_APP_CLIENT_ID }}
-      CLIENT_SECRET: ${{ secrets.FABRIC_APP_CLIENT_SECRET }}
+      # Accept the client ID as a secret or a variable (it isn't sensitive), and
+      # Microsoft's sample names (CLIENT_ID / CLIENT_SECRET) as well as ours.
+      CLIENT_ID: ${{ secrets.FABRIC_APP_CLIENT_ID || vars.FABRIC_APP_CLIENT_ID || secrets.CLIENT_ID || vars.CLIENT_ID }}
+      CLIENT_SECRET: ${{ secrets.FABRIC_APP_CLIENT_SECRET || secrets.CLIENT_SECRET }}
+      # Presence flags only (never the values), to show where the job looked.
+      HAS_S_ID: ${{ secrets.FABRIC_APP_CLIENT_ID != '' }}
+      HAS_V_ID: ${{ vars.FABRIC_APP_CLIENT_ID != '' }}
+      HAS_S_SECRET: ${{ secrets.FABRIC_APP_CLIENT_SECRET != '' }}
+      HAS_V_SECRET: ${{ vars.FABRIC_APP_CLIENT_SECRET != '' }}
     defaults:
       run:
         working-directory: fabric-app
@@ -162,11 +176,19 @@ jobs:
       - name: Check deploy credentials
         id: creds
         run: |
+          echo "Environment: fabric-app"
+          echo "  secret FABRIC_APP_CLIENT_ID     present: $HAS_S_ID   (variable: $HAS_V_ID)"
+          echo "  secret FABRIC_APP_CLIENT_SECRET present: $HAS_S_SECRET   (variable: $HAS_V_SECRET)"
+          echo "  client id resolved: $([[ -n "$CLIENT_ID" ]] && echo yes || echo no), length ${#CLIENT_ID}"
+          echo "  client secret resolved: $([[ -n "$CLIENT_SECRET" ]] && echo yes || echo no)"
+          if [[ "$HAS_V_SECRET" == "true" ]]; then
+            echo "::warning::FABRIC_APP_CLIENT_SECRET was saved as a VARIABLE (visible in logs). Delete it and add it under Environment secrets instead."
+          fi
           if [[ -n "$CLIENT_ID" && -n "$CLIENT_SECRET" ]]; then
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::FABRIC_APP_CLIENT_ID / FABRIC_APP_CLIENT_SECRET are not set on the fabric-app environment - building only, not deploying."
+            echo "::warning::Fabric deploy skipped: the job can't see FABRIC_APP_CLIENT_ID and/or FABRIC_APP_CLIENT_SECRET. Add them under Settings > Environments > fabric-app > Environment secrets (or as Repository secrets) with exactly these names."
           fi
 
       - uses: actions/setup-node@v4
