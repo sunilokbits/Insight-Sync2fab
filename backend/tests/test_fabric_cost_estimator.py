@@ -90,6 +90,80 @@ def test_validation(tables, settings, msg):
         est.estimate(tables, settings)
 
 
+def _gov(monkeypatch, jobs, stats=None, error=None):
+    from types import SimpleNamespace
+    from app.models.source_model import SourceConnection
+    from app.services import (assessment_service, fabric_governance_service as fgs, snowflake_assessment_service,
+                              source_size_service, synapse_assessment_service)
+    for mod in (assessment_service, snowflake_assessment_service, synapse_assessment_service):
+        monkeypatch.setattr(mod, "_reports", {}, raising=False)
+    conns = [SourceConnection(client_id="c1", source_id="sf", source_type="snowflake", database="SALES"),
+             SourceConnection(client_id="c1", source_id="sql", source_type="azure_sql", database="pocdb")]
+    cfg = SimpleNamespace(sources=[SimpleNamespace(connection=c) for c in conns])
+    clients = SimpleNamespace(get_client=lambda cid: cfg)
+    monkeypatch.setattr(fgs.FabricService, "get_table_jobs", lambda self, cid: jobs)
+    seen = {}
+
+    def fake_stats(conn):
+        seen["source_id"] = conn.source_id
+        if error:
+            raise RuntimeError(error)
+        return {"tables": stats, "method": "test catalog", "elapsed_sec": 0.1}
+    monkeypatch.setattr(source_size_service, "table_stats", fake_stats)
+    svc = fgs.FabricGovernanceService(client_service=clients)
+    svc._movement = SimpleNamespace(get_movement_runs=lambda cid: [])
+    return svc, seen
+
+
+STATS = [{"schema": "dbo", "table": "Orders", "rows": 5_000_000, "size_gb": 2.5, "allocated_gb": 3},
+         {"schema": "dbo", "table": "Customers", "rows": 20_000, "size_gb": 0.01, "allocated_gb": 0.02},
+         {"schema": "stage", "table": "tmp_load", "rows": 10, "size_gb": 0.0, "allocated_gb": 0.0}]
+
+
+def test_inventory_reads_live_sizes_for_configured_tables_from_selected_source(monkeypatch):
+    jobs = [{"source_schema": "dbo", "source_table": "orders", "load_type": "incremental"},
+            {"source_schema": "dbo", "source_table": "missing_tbl", "load_type": "full"}]
+    svc, seen = _gov(monkeypatch, jobs, STATS)
+    inv = svc.estimate_inventory("c1", source_id="sql")
+    assert seen["source_id"] == "sql"
+    by = {t["name"].lower(): t for t in inv["tables"]}
+    assert set(by) == {"dbo.orders", "dbo.missing_tbl"}  # source-only tables not added
+    assert by["dbo.orders"]["rows"] == 5_000_000 and by["dbo.orders"]["size_gb"] == 2.5
+    assert by["dbo.orders"]["size_source"] == "source (live)" and by["dbo.orders"]["load_type"] == "incremental"
+    assert inv["live"]["matched"] == 1 and inv["live"]["missing"] == ["dbo.missing_tbl"]
+    assert [s["source_id"] for s in inv["sources"]] == ["sf", "sql"]
+
+
+def test_inventory_lists_every_source_table_when_asked_or_nothing_configured(monkeypatch):
+    svc, seen = _gov(monkeypatch, [], STATS)
+    inv = svc.estimate_inventory("c1", source_type="snowflake")
+    assert seen["source_id"] == "sf" and len(inv["tables"]) == 3
+    assert inv["tables"][0]["name"] == "dbo.Orders"  # largest first
+    svc, _ = _gov(monkeypatch, [{"source_schema": "dbo", "source_table": "Orders"}], STATS)
+    assert len(svc.estimate_inventory("c1", source_id="sql", include_all=True)["tables"]) == 3
+
+
+def test_inventory_matches_on_unique_table_name_when_schema_differs(monkeypatch):
+    svc, _ = _gov(monkeypatch, [{"source_schema": "BRONZE", "source_table": "CUSTOMERS"}], STATS)
+    inv = svc.estimate_inventory("c1", source_id="sql")
+    assert len(inv["tables"]) == 1 and inv["tables"][0]["rows"] == 20_000
+    assert inv["live"]["matched"] == 1 and not inv["live"]["missing"]
+
+
+def test_inventory_survives_a_source_that_cannot_be_read(monkeypatch):
+    svc, _ = _gov(monkeypatch, [{"source_schema": "dbo", "source_table": "Orders"}], error="Login failed\nsecret detail")
+    inv = svc.estimate_inventory("c1", source_id="sql")
+    assert inv["tables"][0]["size_source"] == "unknown"
+    assert inv["live"]["error"] == "Login failed"
+    assert any("Couldn't read sizes" in n for n in inv["notes"])
+
+
+def test_source_size_rows_are_normalised():
+    from app.services.source_size_service import _rows
+    out = _rows([("dbo", "t", None, 1024 ** 3, 2 * 1024 ** 3), ("dbo", None, 1, 1, 1)])
+    assert out == [{"schema": "dbo", "table": "t", "rows": 0, "size_gb": 1.0, "allocated_gb": 2.0}]
+
+
 def test_every_role_may_run_an_estimate_but_not_grant_roles():
     viewer = {"role": "viewer"}
     assert check_api(viewer, "POST", "/api/fabric-governance/default/estimate") is None

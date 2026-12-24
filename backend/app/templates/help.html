@@ -1148,6 +1148,7 @@ const TOOLS = [
     description: 'Cost & Governance helps you stay within budget and maintain compliance on the SQL → Snowflake path. Track credit consumption by warehouse, user, and query; get warehouse-sizing and auto-suspend recommendations; and define governance policies for data access, retention, and tagging. On Fabric-destination paths it shows Fabric capacity and workspace details, workspace RBAC, cost/optimization insights from run history, and the AI Cost Advisor: pick tables (from Assessment, Job Configuration or a quick scenario) and a SKU, and it estimates load time, CU consumption, OneLake storage and monthly cost, says whether the SKU can carry the load, recommends the smallest SKU that fits, and shows every formula — no capacity-admin access needed.',
     features: [
       'AI Cost Advisor (Fabric): time, CU-hours, % of capacity, storage and monthly cost per SKU, with a step-by-step calculation trace',
+      'Pick a source: rows and size are read live from its catalog (metadata only, no table scan) for SQL Server, Azure SQL, Synapse, MySQL and Snowflake',
       'SKU comparison F2–F2048: pay-as-you-go, reserved and paused-between-runs pricing',
       'Per-table cost share and advice (incremental loads, Spark for large tables)',
       'Credit consumption breakdown by warehouse/user/query',
@@ -1162,7 +1163,7 @@ const TOOLS = [
       'Use Snowflake account-level resource monitors as a safety net in addition to this page',
     ],
     apis: ['GET /api/cost-governance/{client_id}/summary', 'GET /api/cost-governance/{client_id}/optimize',
-           'GET /api/fabric-governance/{client_id}/estimate/inventory', 'POST /api/fabric-governance/{client_id}/estimate'],
+           'GET /api/fabric-governance/{client_id}/estimate/sources', 'GET /api/fabric-governance/{client_id}/estimate/inventory','POST /api/fabric-governance/{client_id}/estimate'],
     tags: ['Credits', 'Optimization', 'Policies', 'Cost estimate', 'Fabric SKU'],
   },
   {

@@ -483,11 +483,11 @@ def _recommend(s, ev, evals, recommended, chosen, sm, table_rows, cal) -> list[d
 
 def _confidence(s, tbls, cal, known_sku) -> dict:
     score, why = 0, []
-    sized = sum(1 for t in tbls if t["size_source"] in ("assessment", "last run"))
+    sized = sum(1 for t in tbls if t["size_source"] in ("source (live)", "assessment", "last run"))
     if sized == len(tbls):
-        score += 2; why.append("Table sizes come from Assessment or past runs.")  # noqa: E702
+        score += 2; why.append("Table sizes come from the source catalog, Assessment or past runs.")  # noqa: E702
     elif sized:
-        score += 1; why.append(f"{sized} of {len(tbls)} table sizes come from Assessment or past runs; the rest were entered.")  # noqa: E702
+        score += 1; why.append(f"{sized} of {len(tbls)} table sizes come from the source catalog, Assessment or past runs; the rest were entered.")  # noqa: E702
     else:
         why.append("Table sizes were entered by hand.")
     if s["engine"] != "app" or cal.get("rows_per_sec") or s["app_rows_per_sec"]:

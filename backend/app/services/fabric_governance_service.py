@@ -125,13 +125,37 @@ class FabricGovernanceService:
         }
 
     # ── FinOps cost advisor ────────────────────────────────
-    def estimate_inventory(self, client_id: str) -> dict:
-        """Tables the estimator can start from, with the best size we know:
-        Assessment (rows + MB), Job Configuration (load type), last full run (rows)."""
+    def estimate_sources(self, client_id: str) -> list[dict]:
+        names = {"sql_server": "SQL Server", "azure_sql": "Azure SQL", "mysql": "MySQL",
+                 "snowflake": "Snowflake", "azure_synapse": "Azure Synapse"}
+        cfg = self._clients.get_client(client_id)
+        out = []
+        for s in (cfg.sources if cfg else []) or []:
+            c = s.connection
+            st = getattr(c.source_type, "value", str(c.source_type))
+            out.append({"source_id": c.source_id, "source_type": st, "database": c.database or "",
+                        "label": f"{names.get(st, st)} · {c.database or c.host or c.account or c.source_id}"})
+        return out
+
+    def estimate_inventory(self, client_id: str, source_id: Optional[str] = None,
+                           source_type: Optional[str] = None, include_all: bool = False) -> dict:
+        """Tables the estimator can start from, with the best size we know.
+
+        Priority for size: live source catalog (selected source) > Assessment >
+        last full run. Job Configuration supplies the table list and load type.
+        With ``include_all`` every table in the source is listed, not only the
+        configured ones."""
         from app.services import assessment_service, snowflake_assessment_service, synapse_assessment_service  # noqa: PLC0415
+        from app.services import source_size_service  # noqa: PLC0415
 
         tables: dict[str, dict] = {}
         notes: list[str] = []
+        sources = self.estimate_sources(client_id)
+        src_info = None
+        if sources:
+            src_info = (next((s for s in sources if s["source_id"] == source_id), None) if source_id else None) \
+                or (next((s for s in sources if s["source_type"] == source_type), None) if source_type else None) \
+                or sources[0]
         prefix = f"{client_id}:"
         for mod in (assessment_service, snowflake_assessment_service, synapse_assessment_service):
             for key, rep in list(getattr(mod, "_reports", {}).items()):
@@ -180,11 +204,67 @@ class FabricGovernanceService:
                                                        "has_pk": True, "size_source": "unknown"})
                 if row["size_source"] == "unknown" and run.get("load_type", "full") == "full":
                     row.update(rows=int(rows), size_source="last run")
+
+        live = {"ok": False, "source": src_info, "matched": 0, "added": 0, "missing": [], "method": "", "error": ""}
+        if src_info:
+            cfg = self._clients.get_client(client_id)
+            conn = next(s.connection for s in cfg.sources if s.connection.source_id == src_info["source_id"])
+            try:
+                stats = source_size_service.table_stats(conn)
+                live.update(ok=True, method=stats["method"], elapsed_sec=stats["elapsed_sec"],
+                            source_tables=len(stats["tables"]))
+                configured = set(tables)
+                add_all = include_all or not configured
+                # Fallback when the configured schema differs from the source's
+                # (e.g. renamed on the way in): match on a table name that is unique on both sides.
+                def _uniq(names):
+                    seen: dict[str, list] = {}
+                    for n in names:
+                        seen.setdefault(n.rsplit(".", 1)[-1], []).append(n)
+                    return {k: v[0] for k, v in seen.items() if len(v) == 1}
+                src_keys = {f"{t['schema']}.{t['table']}".lower() for t in stats["tables"]}
+                cfg_by_name = _uniq(k for k in configured if k not in src_keys)
+                src_by_name = _uniq(src_keys)
+                for t in stats["tables"]:
+                    name = f"{t['schema']}.{t['table']}"
+                    key = name.lower()
+                    row = tables.get(key)
+                    if row is None and src_by_name.get(t["table"].lower()) == key and t["table"].lower() in cfg_by_name:
+                        row = tables[cfg_by_name[t["table"].lower()]]
+                    if row is None:
+                        if not add_all:
+                            continue
+                        row = tables[key] = {"name": name, "rows": 0, "size_gb": 0.0, "load_type": "full",
+                                             "has_pk": True, "size_source": "unknown"}
+                        live["added"] += 1
+                    else:
+                        live["matched"] += 1
+                    row.update(rows=t["rows"], size_gb=t["size_gb"], size_source="source (live)")
+                live["missing"] = sorted(tables[k]["name"] for k in configured
+                                         if tables[k]["size_source"] != "source (live)")
+                label = src_info["label"]
+                if live["matched"]:
+                    notes.append(f"Rows and size for {live['matched']} table(s) read live from {label} "
+                                 f"in {stats['elapsed_sec']}s ({stats['method']}).")
+                if live["added"]:
+                    notes.append(f"{live['added']} table(s) listed from {label}.")
+                if live["missing"]:
+                    notes.append(f"{len(live['missing'])} configured table(s) were not found in {label}: "
+                                 + ", ".join(live["missing"][:5]) + ("…" if len(live["missing"]) > 5 else ""))
+            except Exception as exc:  # noqa: BLE001
+                logger.info("Estimator: live size lookup failed for %s: %s", src_info["source_id"], exc)
+                msg = str(exc).splitlines()[0][:220] if str(exc) else exc.__class__.__name__
+                live["error"] = msg
+                notes.append(f"Couldn't read sizes from {src_info['label']}: {msg}")
+        elif not tables:
+            notes.append("No source is configured — set one up on the Connection page, or use a quick scenario.")
+
         cal = fabric_cost_estimator.calibrate_from_runs(runs)
         if cal["rows_per_sec"]:
             notes.append(f"Throughput calibrated from {cal['samples']} past table load(s): {cal['rows_per_sec']:,.0f} rows/s.")
         return {"tables": sorted(tables.values(), key=lambda t: -(t["size_gb"] or t["rows"] / 4e6)),
-                "calibration": cal, "notes": notes, "catalog": fabric_cost_estimator.catalog()}
+                "calibration": cal, "notes": notes, "catalog": fabric_cost_estimator.catalog(),
+                "sources": sources, "live": live}
 
     def estimate_cost(self, client_id: str, tables: list, settings: dict, known_sku: Optional[str] = None) -> dict:
         cal = fabric_cost_estimator.calibrate_from_runs(self._movement.get_movement_runs(client_id))

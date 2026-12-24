@@ -52,8 +52,15 @@ def get_optimization_insights(client_id: str):
 
 # ── FinOps cost advisor (works without capacity-admin access) ──
 @router.get("/{client_id}/estimate/inventory")
-def get_estimate_inventory(client_id: str):
-    return _svc.estimate_inventory(client_id)
+def get_estimate_inventory(client_id: str, source_id: Optional[str] = None,
+                           source_type: Optional[str] = None, include_all: bool = False):
+    return _svc.estimate_inventory(client_id, source_id=source_id, source_type=source_type,
+                                   include_all=include_all)
+
+
+@router.get("/{client_id}/estimate/sources")
+def get_estimate_sources(client_id: str):
+    return {"sources": _svc.estimate_sources(client_id)}
 
 
 class EstimateRequest(BaseModel):

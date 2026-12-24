@@ -34,6 +34,13 @@
 
   <!-- Step 1: scope -->
   <div class="ca-step"><span class="ca-num">1</span> What will you migrate?</div>
+  <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px;">
+    <label style="font-size:0.84rem; color:#475569; display:flex; align-items:center; gap:6px;">Source
+      <select id="caSrc" class="ca-in" style="min-width:240px;"><option value="">Loading sources…</option></select></label>
+    <label style="font-size:0.82rem; color:#475569; display:flex; align-items:center; gap:5px;" title="Off: size only the tables in Job Configuration / Assessment. On: list every table in the source.">
+      <input type="checkbox" id="caSrcAll"> All tables in the source</label>
+    <span style="font-size:0.78rem; color:#94A3B8;">Rows and size are read live from the source's catalog (metadata only — no table scan).</span>
+  </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
     <button class="btn btn-outline" onclick="caLoadInventory()"><span class="material-icons-outlined" style="font-size:16px">cloud_download</span> Load my tables</button>
     <button class="btn btn-outline" onclick="caAddRow()"><span class="material-icons-outlined" style="font-size:16px">add</span> Add table</button>
@@ -342,7 +349,7 @@ function caRender() {
     <td><select class="ca-in" onchange="caTables[${i}].load_type=this.value">
       <option value="full" ${t.load_type === 'full' ? 'selected' : ''}>Full</option>
       <option value="incremental" ${t.load_type === 'incremental' ? 'selected' : ''}>Incremental</option></select></td>
-    <td style="font-size:0.78rem; color:#64748B;">${caEsc(t.size_source)}</td>
+    <td style="font-size:0.78rem; color:${t.size_source === 'source (live)' ? '#15803D; font-weight:600' : t.size_source === 'unknown' ? '#B45309' : '#64748B'};">${caEsc(t.size_source)}</td>
     <td><button class="btn btn-outline" style="padding:2px 6px;" title="Remove" onclick="caTables.splice(${i},1); caRender()"><span class="material-icons-outlined" style="font-size:15px">close</span></button></td>
   </tr>`).join('');
   caTotals();
@@ -369,20 +376,39 @@ function caScenario() {
   document.getElementById('caInvNote').textContent = `Scenario: ${caGb(gb)} split across ${n} tables (a few large tables hold most of the data; the largest third load incrementally). Edit any row.`;
   caRender();
 }
+let caSources = [];
+async function caInitSources() {
+  const sel = document.getElementById('caSrc');
+  try {
+    const r = await fetch('/api/fabric-governance/' + CID + '/estimate/sources');
+    caSources = (await r.json()).sources || [];
+  } catch (e) { caSources = []; }
+  if (!caSources.length) { sel.innerHTML = '<option value="">No source configured</option>'; return; }
+  const pick = caSources.find(s => s.source_type === CA_SOURCE) || caSources[0];
+  sel.innerHTML = caSources.map(s => `<option value="${caEsc(s.source_id)}" ${s === pick ? 'selected' : ''}>${caEsc(s.label)}</option>`).join('');
+}
+const caSrcType = () => (caSources.find(s => s.source_id === document.getElementById('caSrc').value) || {}).source_type || CA_SOURCE;
 async function caLoadInventory() {
   const note = document.getElementById('caInvNote');
-  note.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Reading Assessment, Job Configuration and run history…</span>';
+  const srcSel = document.getElementById('caSrc');
+  const srcLabel = srcSel.value ? srcSel.options[srcSel.selectedIndex].text : '';
+  note.innerHTML = `<span style="color:#D30E8C"><span class="spinner"></span> Reading rows and sizes${srcLabel ? ' from ' + caEsc(srcLabel) : ''}, plus Job Configuration and run history…</span>`;
   try {
-    const r = await fetch('/api/fabric-governance/' + CID + '/estimate/inventory');
+    const qs = new URLSearchParams();
+    if (srcSel.value) qs.set('source_id', srcSel.value);
+    if (document.getElementById('caSrcAll').checked) qs.set('include_all', 'true');
+    const r = await fetch('/api/fabric-governance/' + CID + '/estimate/inventory?' + qs);
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || 'Failed');
     caTables = (d.tables || []).map(t => ({...t, sel: true}));
     const unknown = caTables.filter(t => !t.size_gb && !t.rows).length;
+    const live = d.live || {};
+    const liveErr = live.error ? ' <span style="color:#B45309;">Check the source on the Connection page, or tick “All tables” / enter sizes manually.</span>' : '';
     note.innerHTML = caTables.length
-      ? caEsc((d.notes || []).join(' ')) + (unknown ? ` <span style="color:#B45309;">${unknown} table(s) have no size yet</span> — run an Assessment for exact sizes, or give them
+      ? caEsc((d.notes || []).join(' ')) + liveErr + (unknown ? ` <span style="color:#B45309;">${unknown} table(s) have no size yet</span> — give them
           <input type="number" id="caFillGb" class="ca-in" style="width:80px; display:inline-block;" min="0" step="any" value="1"> GB each
           <button class="btn btn-outline" style="padding:2px 10px;" onclick="caFillUnknown()">Apply</button>` : '')
-      : 'Nothing found yet — run an Assessment, save Job Configuration, or add tables / a quick scenario.';
+      : caEsc((d.notes || []).join(' ')) + ' Nothing found yet — pick a source, tick “All tables in the source”, or add tables / a quick scenario.';
     caRender();
   } catch (e) { note.innerHTML = '<span style="color:#E74C3C">Could not load tables: ' + caEsc(e.message) + '</span>'; }
 }
@@ -404,7 +430,7 @@ function caSettings() {
     landing_retention_days: n('caLanding'), storage_price_gb_month: n('caStorage'), reserved_discount_pct: n('caDiscount'),
     app_rows_per_sec: n('caRps'), spark_pool_vcores: n('caVcores'), spark_mbps_per_vcore: n('caMbps'), pipeline_ito: n('caIto'),
     onelake_write_cu_per_gb: n('caWcu'), onelake_read_cu_per_gb: n('caRcu'), warehouse_cu_per_gb: n('caWhcu'),
-    source_type: CA_SOURCE, snowflake_wh_size: v('caSfWh'), snowflake_credit_price: n('caSfPrice'),
+    source_type: caSrcType(), snowflake_wh_size: v('caSfWh'), snowflake_credit_price: n('caSfPrice'),
   };
 }
 async function caAnalyze() {
@@ -507,7 +533,7 @@ function caExportCsv() {
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
-document.addEventListener('DOMContentLoaded', () => { caInitSkus(); fgLoadCapacity(); fgLoadRoles(); });
+document.addEventListener('DOMContentLoaded', () => { caInitSkus(); caInitSources(); fgLoadCapacity(); fgLoadRoles(); });
 </script>
 
 {% else %}
