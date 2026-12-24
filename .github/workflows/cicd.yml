@@ -158,6 +158,10 @@ jobs:
     env:
       FABRIC_WORKSPACE_ID: 533e7c1a-d377-4b40-9d26-b6957653045c   # [Dev] MS Fabric Offshore Development
       RAYFIN_CLI_VERSION: 2.1.0
+      # Hosted runners have no OS keychain. Let the CLI keep its token in a
+      # local file instead; the runner VM is discarded when the job ends.
+      RAYFIN_ENCRYPTION_FALLBACK_ENABLED: "true"
+      RAYFIN_TELEMETRY_OPTOUT: "1"
       # Accept the client ID as a secret or a variable (it isn't sensitive), and
       # Microsoft's sample names (CLIENT_ID / CLIENT_SECRET) as well as ours.
       CLIENT_ID: ${{ secrets.FABRIC_APP_CLIENT_ID || vars.FABRIC_APP_CLIENT_ID || secrets.CLIENT_ID || vars.CLIENT_ID }}
