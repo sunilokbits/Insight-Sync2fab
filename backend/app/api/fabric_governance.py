@@ -7,9 +7,12 @@ insights derived from Data Movement execution history.
 
 from __future__ import annotations
 
-from fastapi import APIRouter
-from pydantic import BaseModel
+from typing import List, Optional
 
+from fastapi import APIRouter, HTTPException
+from pydantic import BaseModel, Field
+
+from app.services import fabric_cost_estimator
 from app.services.fabric_governance_service import FabricGovernanceService
 
 router = APIRouter()
@@ -45,3 +48,23 @@ def add_role_assignment(client_id: str, req: AddRoleRequest):
 @router.post("/{client_id}/optimize")
 def get_optimization_insights(client_id: str):
     return _svc.get_optimization_insights(client_id)
+
+
+# ── FinOps cost advisor (works without capacity-admin access) ──
+@router.get("/{client_id}/estimate/inventory")
+def get_estimate_inventory(client_id: str):
+    return _svc.estimate_inventory(client_id)
+
+
+class EstimateRequest(BaseModel):
+    tables: List[dict] = Field(default_factory=list)
+    settings: dict = Field(default_factory=dict)
+    known_sku: Optional[str] = None
+
+
+@router.post("/{client_id}/estimate")
+def estimate_cost(client_id: str, req: EstimateRequest):
+    try:
+        return _svc.estimate_cost(client_id, req.tables, req.settings, req.known_sku)
+    except fabric_cost_estimator.EstimateError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc

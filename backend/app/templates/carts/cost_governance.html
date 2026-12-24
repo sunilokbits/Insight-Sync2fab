@@ -18,6 +18,167 @@
   <div id="fgCapacity" style="margin-top:12px;"><span style="color:#94A3B8;">Loading…</span></div>
 </div>
 
+<!-- ── AI Cost Advisor (works without capacity-admin access) ── -->
+<div class="card ca-card" id="costAdvisor">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">
+    <div style="display:flex; gap:12px; align-items:center;">
+      <div class="ca-logo"><span class="material-icons-outlined">auto_awesome</span></div>
+      <div>
+        <h3 style="margin:0;">AI Cost Advisor <span class="ca-tag">no admin access needed</span></h3>
+        <p style="margin:3px 0 0; color:#64748B; font-size:0.86rem;">Pick the tables you plan to migrate and a Fabric SKU. The advisor estimates time, capacity use and cost,
+          says whether the SKU can carry it, and recommends the right size — with every calculation shown.</p>
+      </div>
+    </div>
+    <button class="btn btn-outline" onclick="caExportCsv()" id="caExportBtn" disabled><span class="material-icons-outlined" style="font-size:16px">download</span> Export CSV</button>
+  </div>
+
+  <!-- Step 1: scope -->
+  <div class="ca-step"><span class="ca-num">1</span> What will you migrate?</div>
+  <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+    <button class="btn btn-outline" onclick="caLoadInventory()"><span class="material-icons-outlined" style="font-size:16px">cloud_download</span> Load my tables</button>
+    <button class="btn btn-outline" onclick="caAddRow()"><span class="material-icons-outlined" style="font-size:16px">add</span> Add table</button>
+    <span style="color:#CBD5E1;">|</span>
+    <span style="font-size:0.84rem; color:#475569;">Quick scenario:</span>
+    <input type="number" id="caScnGb" class="ca-in" style="width:90px;" min="0" step="any" placeholder="GB"> <span style="font-size:0.82rem; color:#64748B;">GB across</span>
+    <input type="number" id="caScnTables" class="ca-in" style="width:70px;" min="1" step="1" value="10"> <span style="font-size:0.82rem; color:#64748B;">tables</span>
+    <button class="btn btn-outline" onclick="caScenario()"><span class="material-icons-outlined" style="font-size:16px">bolt</span> Use scenario</button>
+  </div>
+  <div id="caInvNote" style="font-size:0.8rem; color:#64748B; margin-top:6px;"></div>
+  <div class="ca-tablewrap">
+    <table class="gv-table ca-scope">
+      <thead><tr><th style="width:28px;"><input type="checkbox" id="caAll" checked onchange="caToggleAll(this.checked)"></th>
+        <th>Table</th><th style="width:130px;">Rows</th><th style="width:110px;">Size (GB)</th><th style="width:130px;">Load</th><th style="width:110px;">Size from</th><th style="width:36px;"></th></tr></thead>
+      <tbody id="caRows"><tr><td colspan="7" style="color:#94A3B8; padding:14px;">Click <strong>Load my tables</strong> to start from Assessment / Job Configuration / past runs, or add tables or a quick scenario.</td></tr></tbody>
+    </table>
+  </div>
+  <div id="caTotals" class="ca-totals"></div>
+
+  <!-- Step 2: capacity & plan -->
+  <div class="ca-step"><span class="ca-num">2</span> Capacity &amp; plan</div>
+  <div class="ca-grid">
+    <label>Fabric SKU<select id="caSku" class="ca-in"><option value="auto">Auto — recommend for me</option></select></label>
+    <label>Pricing<select id="caPricing" class="ca-in"><option value="payg">Pay-as-you-go</option><option value="reserved">1-year reserved</option></select></label>
+    <label>Price per CU-hour (USD)<input id="caPrice" type="number" step="0.001" min="0" class="ca-in" value="0.18"></label>
+    <label>Engine<select id="caEngine" class="ca-in"><option value="app">In-app engine (this app)</option><option value="spark">Fabric Spark</option><option value="pipeline">Fabric pipeline Copy</option></select></label>
+    <label>Initial load spread over (days)<input id="caWindowDays" type="number" min="1" step="1" class="ca-in" value="1"></label>
+    <label>Load window (hours / day)<input id="caWindowHours" type="number" min="1" max="24" step="1" class="ca-in" value="8"></label>
+    <label>Scheduled runs per day<input id="caRunsPerDay" type="number" min="0" step="1" class="ca-in" value="1"></label>
+    <label>Rows changed per day (%)<input id="caChange" type="number" min="0" max="100" step="any" class="ca-in" value="5"></label>
+    <label title="Capacity already used by reports, notebooks and other jobs. Unknown without admin access — 20% is a typical starting point.">Other workloads on capacity (%)<input id="caBaseline" type="number" min="0" max="95" step="any" class="ca-in" value="20"></label>
+    <label>Keep utilisation under (%)<input id="caTarget" type="number" min="10" max="100" step="any" class="ca-in" value="80"></label>
+    <label class="ca-check"><input type="checkbox" id="caSilver" checked> Build Silver</label>
+    <label class="ca-check"><input type="checkbox" id="caGold"> Build Gold (Warehouse)</label>
+    {% if path_ctx and path_ctx.source_type == 'snowflake' %}
+    <label>Snowflake warehouse<select id="caSfWh" class="ca-in">
+      <option value="XSMALL">X-Small (1 credit/h)</option><option value="SMALL">Small (2)</option><option value="MEDIUM" selected>Medium (4)</option>
+      <option value="LARGE">Large (8)</option><option value="XLARGE">X-Large (16)</option></select></label>
+    <label>Snowflake $ per credit<input id="caSfPrice" type="number" step="0.01" min="0" class="ca-in" value="3"></label>
+    {% endif %}
+  </div>
+  <details class="ca-adv">
+    <summary>Advanced assumptions (rates the estimate uses — change them to match your environment)</summary>
+    <div class="ca-grid" style="margin-top:10px;">
+      <label>Avg row size (bytes)<input id="caRowBytes" type="number" min="8" class="ca-in" value="250"></label>
+      <label>Compression (source → Delta)<input id="caCompress" type="number" min="1" step="any" class="ca-in" value="4"></label>
+      <label>Delta version retention (days)<input id="caRetention" type="number" min="0" class="ca-in" value="7"></label>
+      <label>Landing file retention (days)<input id="caLanding" type="number" min="0" class="ca-in" value="30"></label>
+      <label>OneLake storage $/GB-month<input id="caStorage" type="number" step="0.001" min="0" class="ca-in" value="0.023"></label>
+      <label>Reserved discount (%)<input id="caDiscount" type="number" min="0" max="90" class="ca-in" value="41"></label>
+      <label title="Leave blank to calibrate from your past runs">In-app rows / second<input id="caRps" type="number" min="1" class="ca-in" placeholder="auto"></label>
+      <label>Spark pool vCores<input id="caVcores" type="number" min="2" class="ca-in" value="24"></label>
+      <label>Spark MB/s per vCore<input id="caMbps" type="number" step="any" min="0.01" class="ca-in" value="2.5"></label>
+      <label>Pipeline ITO<input id="caIto" type="number" min="1" class="ca-in" value="4"></label>
+      <label>OneLake write CU-s / GB<input id="caWcu" type="number" step="any" min="0" class="ca-in" value="65"></label>
+      <label>OneLake read CU-s / GB<input id="caRcu" type="number" step="any" min="0" class="ca-in" value="7.6"></label>
+      <label>Warehouse CU-s / GB (Gold)<input id="caWhcu" type="number" step="any" min="0" class="ca-in" value="30"></label>
+    </div>
+  </details>
+  <div style="display:flex; gap:10px; align-items:center; margin-top:14px;">
+    <button class="btn btn-primary ca-go" onclick="caAnalyze()"><span class="material-icons-outlined" style="font-size:18px">auto_awesome</span> Analyze cost</button>
+    <span id="caStatus" style="font-size:0.85rem;"></span>
+  </div>
+
+  <!-- Step 3: results -->
+  <div id="caResults" style="display:none;">
+    <div class="ca-step"><span class="ca-num">3</span> Analysis</div>
+    <div id="caVerdict"></div>
+    <div id="caKpis" class="ca-kpis"></div>
+    <div id="caMeter"></div>
+    <div class="ca-two">
+      <div><h4 class="ca-h">Recommendations</h4><div id="caRecs"></div></div>
+      <div><h4 class="ca-h">Monthly cost breakdown</h4><div id="caBreak"></div></div>
+    </div>
+    <h4 class="ca-h">SKU comparison <span style="font-weight:400; color:#64748B; font-size:0.8rem;">— click a row to analyse on that SKU</span></h4>
+    <div class="ca-tablewrap"><table class="gv-table ca-skus" id="caSkuTable"></table></div>
+    <h4 class="ca-h">Per-table breakdown</h4>
+    <div class="ca-tablewrap" style="max-height:420px;"><table class="gv-table" id="caTblTable"></table></div>
+    <details class="ca-adv" open>
+      <summary>How this was calculated</summary>
+      <div id="caTrace"></div>
+    </details>
+  </div>
+</div>
+
+<style>
+  .ca-card { border-top:4px solid #D30E8C; }
+  .ca-logo { width:42px; height:42px; border-radius:12px; background:linear-gradient(135deg,#D30E8C,#7C3AED); display:flex; align-items:center; justify-content:center; flex:none; }
+  .ca-logo .material-icons-outlined { color:#fff; font-size:24px; }
+  .ca-tag { font-size:0.7rem; font-weight:700; background:#F5F3FF; color:#6D28D9; padding:2px 8px; border-radius:10px; vertical-align:3px; margin-left:6px; text-transform:uppercase; letter-spacing:.3px; }
+  .ca-step { display:flex; align-items:center; gap:8px; font-weight:700; color:#1E293B; margin:20px 0 10px; font-size:0.95rem; }
+  .ca-num { width:24px; height:24px; border-radius:50%; background:#D30E8C; color:#fff; font-size:0.78rem; display:inline-flex; align-items:center; justify-content:center; }
+  .ca-in { padding:6px 9px; border:1px solid #E2E8F0; border-radius:7px; font-size:0.84rem; background:#fff; width:100%; box-sizing:border-box; }
+  .ca-in:focus { outline:none; border-color:#D30E8C; box-shadow:0 0 0 3px rgba(211,14,140,.12); }
+  .ca-in.bad { border-color:#E74C3C; background:#FFF5F5; }
+  .ca-tablewrap { overflow:auto; margin-top:10px; border:1px solid #EDF2F7; border-radius:10px; max-height:360px; }
+  .ca-tablewrap .gv-table th { position:sticky; top:0; background:#F8FAFC; z-index:1; }
+  .ca-scope td { padding:5px 10px; }
+  .ca-totals { font-size:0.84rem; color:#475569; margin-top:8px; }
+  .ca-grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(200px, 1fr)); gap:10px 14px; }
+  .ca-grid label { display:flex; flex-direction:column; gap:4px; font-size:0.78rem; font-weight:600; color:#475569; }
+  .ca-grid label.ca-check { flex-direction:row; align-items:center; gap:8px; font-size:0.85rem; padding-top:18px; }
+  .ca-adv { margin-top:12px; border:1px solid #EDF2F7; border-radius:10px; padding:10px 14px; background:#FBFCFE; }
+  .ca-adv summary { cursor:pointer; font-weight:600; font-size:0.86rem; color:#334155; }
+  .ca-go { padding:9px 18px; font-size:0.92rem; }
+  .ca-verdict { display:flex; gap:12px; align-items:center; padding:14px 16px; border-radius:12px; margin-bottom:14px; }
+  .ca-verdict .material-icons-outlined { font-size:30px; }
+  .ca-verdict.fits { background:#F0FDF4; border:1px solid #BBF7D0; color:#14532D; }
+  .ca-verdict.tight { background:#FFFBEB; border:1px solid #FDE68A; color:#78350F; }
+  .ca-verdict.throttles { background:#FEF2F2; border:1px solid #FECACA; color:#7F1D1D; }
+  .ca-conf { margin-left:auto; font-size:0.75rem; font-weight:700; padding:4px 10px; border-radius:12px; background:#fff; border:1px solid currentColor; white-space:nowrap; cursor:help; }
+  .ca-kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; }
+  .ca-kpi { border:1px solid #EDF2F7; border-radius:12px; padding:12px 14px; background:#fff; }
+  .ca-kpi .k { font-size:0.72rem; color:#64748B; text-transform:uppercase; letter-spacing:.4px; font-weight:600; }
+  .ca-kpi .v { font-size:1.45rem; font-weight:700; color:#0F172A; margin-top:3px; }
+  .ca-kpi .s { font-size:0.78rem; color:#64748B; margin-top:2px; }
+  .ca-meter { margin:16px 0 4px; }
+  .ca-bar { position:relative; height:22px; background:#F1F5F9; border-radius:6px; overflow:visible; display:flex; gap:2px; }
+  .ca-bar > div { height:100%; }
+  .ca-bar .base { background:#94A3B8; border-radius:6px 0 0 6px; }
+  .ca-bar .load { background:#D30E8C; border-radius:0 6px 6px 0; }
+  .ca-bar .over { background:#B91C1C; }
+  .ca-bar .tgt { position:absolute; top:-5px; bottom:-5px; width:2px; background:#0F172A; }
+  .ca-bar .tgt span { position:absolute; top:-18px; left:-30px; width:62px; text-align:center; font-size:0.7rem; color:#0F172A; font-weight:600; }
+  .ca-meter-legend { display:flex; gap:16px; flex-wrap:wrap; font-size:0.78rem; color:#475569; margin-top:8px; }
+  .ca-meter-legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+  .ca-two { display:grid; grid-template-columns:minmax(0, 1.4fr) minmax(0, 1fr); gap:20px; margin-top:8px; }
+  @media (max-width:1000px) { .ca-two { grid-template-columns:1fr; } }
+  .ca-h { margin:18px 0 8px; font-size:0.92rem; color:#1E293B; }
+  .ca-pill { display:inline-flex; align-items:center; gap:3px; font-size:0.72rem; font-weight:700; padding:2px 8px; border-radius:10px; }
+  .ca-pill .material-icons-outlined { font-size:13px; }
+  .ca-pill.fits { background:#DCFCE7; color:#166534; } .ca-pill.tight { background:#FEF3C7; color:#92400E; } .ca-pill.throttles { background:#FEE2E2; color:#991B1B; }
+  .ca-skus tr { cursor:pointer; } .ca-skus tr:hover td { background:#FDF2F8; }
+  .ca-skus tr.sel td { background:#FCE7F3; font-weight:600; }
+  .ca-mini { display:flex; align-items:center; gap:6px; }
+  .ca-mini .b { height:8px; border-radius:4px; background:#D30E8C; min-width:2px; }
+  .ca-mini .b.over { background:#B91C1C; }
+  .ca-break-row { display:grid; grid-template-columns:150px 1fr 90px; gap:8px; align-items:center; font-size:0.84rem; padding:6px 0; border-bottom:1px solid #F1F5F9; }
+  .ca-break-row .b { height:10px; border-radius:4px; background:#D30E8C; }
+  .ca-trace td:first-child { font-weight:600; color:#1E293B; white-space:nowrap; }
+  .ca-trace td:nth-child(2) { color:#475569; font-family:Consolas, monospace; font-size:0.78rem; }
+  .ca-trace td:last-child { font-weight:600; white-space:nowrap; }
+  .ca-save { color:#166534; font-weight:700; font-size:0.8rem; }
+</style>
+
 <!-- ── RBAC: Workspace Role Assignments ── -->
 <div class="card">
   <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
@@ -79,7 +240,10 @@ async function fgLoadCapacity() {
       <div><div style="font-size:0.72rem; color:#718096; text-transform:uppercase;">SKU</div><div style="font-weight:600;">${d.sku||'—'}</div></div>
       <div><div style="font-size:0.72rem; color:#718096; text-transform:uppercase;">State</div><div style="font-weight:600;">${d.state||'—'}</div></div>
       <div><div style="font-size:0.72rem; color:#718096; text-transform:uppercase;">Region</div><div style="font-weight:600;">${d.region||'—'}</div></div>
-    </div>` + (d.message ? `<p style="color:#94A3B8; font-size:0.8rem; margin-top:10px;">${d.message}</p>` : '');
+    </div>` + (d.message ? `<p style="color:#94A3B8; font-size:0.8rem; margin-top:10px;">${d.message}</p>` : '')
+      + (d.sku ? '' : `<p style="font-size:0.84rem; margin:8px 0 0;"><span class="material-icons-outlined" style="font-size:16px; vertical-align:-3px; color:#D30E8C;">auto_awesome</span>
+          No capacity details? Use the <a href="#costAdvisor">AI Cost Advisor</a> below to estimate by SKU.</p>`);
+    caKnownSku = d.sku || null;
   } catch (e) {
     el.innerHTML = '<span style="color:#E74C3C">Failed to load capacity info.</span>';
   }
@@ -149,7 +313,201 @@ async function fgLoadInsights() {
     el.innerHTML = '<span style="color:#E74C3C">Failed to analyze.</span>';
   }
 }
-document.addEventListener('DOMContentLoaded', () => { fgLoadCapacity(); fgLoadRoles(); });
+/* ═══════ AI Cost Advisor ═══════ */
+const CA_SKUS = ['F2','F4','F8','F16','F32','F64','F128','F256','F512','F1024','F2048'];
+const CA_SOURCE = {{ (path_ctx.source_type if path_ctx else '')|tojson }};
+let caTables = [], caLast = null, caKnownSku = null;
+const caEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const caMoney = v => v == null ? '—' : (Math.abs(v) >= 1000 ? '$' + Math.round(v).toLocaleString() : '$' + Number(v).toFixed(2));
+const caNum = (v, d = 0) => Number(v || 0).toLocaleString(undefined, {maximumFractionDigits: d});
+const caGb = v => v >= 1000 ? caNum(v / 1000, 2) + ' TB' : v >= 1 ? caNum(v, 1) + ' GB' : caNum(v * 1000, 0) + ' MB';
+const caDur = s => s < 90 ? Math.round(s) + ' s' : s < 5400 ? Math.round(s / 60) + ' min' : s < 172800 ? (s / 3600).toFixed(1) + ' h' : (s / 86400).toFixed(1) + ' days';
+const VERDICT = {fits: ['check_circle', 'Fits'], tight: ['warning', 'Tight'], throttles: ['error', 'Throttles']};
+
+function caInitSkus() {
+  const sel = document.getElementById('caSku');
+  sel.innerHTML = '<option value="auto">Auto — recommend for me</option>' + CA_SKUS.map(s => `<option value="${s}">${s}</option>`).join('');
+}
+function caRender() {
+  const body = document.getElementById('caRows');
+  if (!caTables.length) {
+    body.innerHTML = '<tr><td colspan="7" style="color:#94A3B8; padding:14px;">No tables yet — load your tables, add one, or use a quick scenario.</td></tr>';
+    document.getElementById('caTotals').innerHTML = ''; return;
+  }
+  body.innerHTML = caTables.map((t, i) => `<tr>
+    <td><input type="checkbox" ${t.sel ? 'checked' : ''} onchange="caTables[${i}].sel=this.checked; caTotals()"></td>
+    <td><input class="ca-in" value="${caEsc(t.name)}" oninput="caTables[${i}].name=this.value"></td>
+    <td><input class="ca-in" type="number" min="0" step="1" value="${t.rows || ''}" placeholder="—" oninput="caTables[${i}].rows=+this.value||0; caTables[${i}].size_source='manual'; caTotals()"></td>
+    <td><input class="ca-in" type="number" min="0" step="any" value="${t.size_gb || ''}" placeholder="—" oninput="caTables[${i}].size_gb=+this.value||0; caTables[${i}].size_source='manual'; caTotals()"></td>
+    <td><select class="ca-in" onchange="caTables[${i}].load_type=this.value">
+      <option value="full" ${t.load_type === 'full' ? 'selected' : ''}>Full</option>
+      <option value="incremental" ${t.load_type === 'incremental' ? 'selected' : ''}>Incremental</option></select></td>
+    <td style="font-size:0.78rem; color:#64748B;">${caEsc(t.size_source)}</td>
+    <td><button class="btn btn-outline" style="padding:2px 6px;" title="Remove" onclick="caTables.splice(${i},1); caRender()"><span class="material-icons-outlined" style="font-size:15px">close</span></button></td>
+  </tr>`).join('');
+  caTotals();
+}
+function caTotals() {
+  const sel = caTables.filter(t => t.sel);
+  const gb = sel.reduce((a, t) => a + (t.size_gb || 0), 0), rows = sel.reduce((a, t) => a + (t.rows || 0), 0);
+  const missing = sel.filter(t => !t.size_gb && !t.rows).length;
+  document.getElementById('caAll').checked = caTables.length > 0 && sel.length === caTables.length;
+  document.getElementById('caTotals').innerHTML = `<strong>${sel.length}</strong> of ${caTables.length} table(s) selected · ${caNum(rows)} rows · ${caGb(gb)} sized`
+    + (missing ? ` · <span style="color:#B45309;">${missing} without a size — enter rows or GB</span>` : '');
+}
+function caToggleAll(on) { caTables.forEach(t => t.sel = on); caRender(); }
+function caAddRow() { caTables.push({sel: true, name: 'schema.table_' + (caTables.length + 1), rows: 0, size_gb: 0, load_type: 'full', size_source: 'manual', has_pk: true}); caRender(); }
+function caScenario() {
+  const gb = +document.getElementById('caScnGb').value, n = Math.max(1, Math.round(+document.getElementById('caScnTables').value || 1));
+  if (!(gb > 0)) { document.getElementById('caScnGb').classList.add('bad'); return; }
+  document.getElementById('caScnGb').classList.remove('bad');
+  if (n > 500) { document.getElementById('caScnTables').classList.add('bad'); return; }
+  // Realistic skew: a few large tables carry most of the volume (weights 1/rank).
+  const w = Array.from({length: n}, (_, i) => 1 / (i + 1)), sum = w.reduce((a, b) => a + b, 0);
+  caTables = w.map((x, i) => ({sel: true, name: `scenario.table_${String(i + 1).padStart(2, '0')}`, rows: 0,
+    size_gb: +(gb * x / sum).toFixed(3), load_type: i < Math.ceil(n / 3) ? 'incremental' : 'full', size_source: 'scenario', has_pk: true}));
+  document.getElementById('caInvNote').textContent = `Scenario: ${caGb(gb)} split across ${n} tables (a few large tables hold most of the data; the largest third load incrementally). Edit any row.`;
+  caRender();
+}
+async function caLoadInventory() {
+  const note = document.getElementById('caInvNote');
+  note.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Reading Assessment, Job Configuration and run history…</span>';
+  try {
+    const r = await fetch('/api/fabric-governance/' + CID + '/estimate/inventory');
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.detail || 'Failed');
+    caTables = (d.tables || []).map(t => ({...t, sel: true}));
+    const unknown = caTables.filter(t => !t.size_gb && !t.rows).length;
+    note.innerHTML = caTables.length
+      ? caEsc((d.notes || []).join(' ')) + (unknown ? ` <span style="color:#B45309;">${unknown} table(s) have no size yet</span> — run an Assessment for exact sizes, or give them
+          <input type="number" id="caFillGb" class="ca-in" style="width:80px; display:inline-block;" min="0" step="any" value="1"> GB each
+          <button class="btn btn-outline" style="padding:2px 10px;" onclick="caFillUnknown()">Apply</button>` : '')
+      : 'Nothing found yet — run an Assessment, save Job Configuration, or add tables / a quick scenario.';
+    caRender();
+  } catch (e) { note.innerHTML = '<span style="color:#E74C3C">Could not load tables: ' + caEsc(e.message) + '</span>'; }
+}
+function caFillUnknown() {
+  const gb = +document.getElementById('caFillGb').value;
+  if (!(gb > 0)) { document.getElementById('caFillGb').classList.add('bad'); return; }
+  caTables.forEach(t => { if (!t.size_gb && !t.rows) { t.size_gb = gb; t.size_source = 'assumed'; } });
+  caRender();
+}
+function caSettings() {
+  const v = id => { const el = document.getElementById(id); return el ? el.value : undefined; };
+  const n = id => { const x = v(id); return x === undefined || x === '' ? undefined : +x; };
+  return {
+    sku: v('caSku'), pricing: v('caPricing'), price_per_cu_hour: n('caPrice'), engine: v('caEngine'),
+    window_days: n('caWindowDays'), load_window_hours: n('caWindowHours'), runs_per_day: n('caRunsPerDay'),
+    daily_change_pct: n('caChange'), baseline_util_pct: n('caBaseline'), target_util_pct: n('caTarget'),
+    build_silver: document.getElementById('caSilver').checked, build_gold: document.getElementById('caGold').checked,
+    avg_row_bytes: n('caRowBytes'), compression_ratio: n('caCompress'), retention_days: n('caRetention'),
+    landing_retention_days: n('caLanding'), storage_price_gb_month: n('caStorage'), reserved_discount_pct: n('caDiscount'),
+    app_rows_per_sec: n('caRps'), spark_pool_vcores: n('caVcores'), spark_mbps_per_vcore: n('caMbps'), pipeline_ito: n('caIto'),
+    onelake_write_cu_per_gb: n('caWcu'), onelake_read_cu_per_gb: n('caRcu'), warehouse_cu_per_gb: n('caWhcu'),
+    source_type: CA_SOURCE, snowflake_wh_size: v('caSfWh'), snowflake_credit_price: n('caSfPrice'),
+  };
+}
+async function caAnalyze() {
+  const st = document.getElementById('caStatus');
+  const tables = caTables.filter(t => t.sel).map(t => ({name: t.name, rows: t.rows, size_gb: t.size_gb, load_type: t.load_type, has_pk: t.has_pk, size_source: t.size_source}));
+  if (!tables.length) { st.innerHTML = '<span style="color:#E74C3C">Select at least one table (or use a quick scenario).</span>'; return; }
+  const empty = tables.filter(t => !t.rows && !t.size_gb);
+  if (empty.length) { st.innerHTML = `<span style="color:#E74C3C">${empty.length} selected table(s) have no rows or size — fill them in or untick them.</span>`; return; }
+  st.innerHTML = '<span style="color:#D30E8C"><span class="spinner"></span> Analysing…</span>';
+  try {
+    const r = await fetch('/api/fabric-governance/' + CID + '/estimate', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({tables, settings: caSettings(), known_sku: caKnownSku})});
+    const d = await r.json();
+    if (!r.ok) throw new Error(typeof d.detail === 'string' ? d.detail : 'Estimate failed');
+    caLast = d; st.innerHTML = '<span style="color:#16A34A">&#10003; Updated</span>';
+    caShow(d);
+    document.getElementById('caExportBtn').disabled = false;
+  } catch (e) { st.innerHTML = '<span style="color:#E74C3C">&#10007; ' + caEsc(e.message) + '</span>'; }
+}
+function caPickSku(sku) { document.getElementById('caSku').value = sku; caAnalyze(); }
+function caShow(d) {
+  const s = d.summary, c = d.confidence, [vi, vl] = VERDICT[s.verdict];
+  document.getElementById('caResults').style.display = '';
+  const head = {fits: `${s.sku} can carry this migration`, tight: `${s.sku} can carry it, but with little headroom`, throttles: `${s.sku} would throttle during the initial load`}[s.verdict];
+  document.getElementById('caVerdict').innerHTML = `<div class="ca-verdict ${s.verdict}">
+      <span class="material-icons-outlined">${vi}</span>
+      <div><div style="font-weight:700; font-size:1.05rem;">${head}</div>
+        <div style="font-size:0.86rem;">Recommended SKU: <strong>${s.recommended_sku}</strong> · peak day ${(s.baseline_util_pct + s.initial_daily_pct).toFixed(1)}% of capacity (target ≤ ${s.target_util_pct}%) · initial load ${s.initial_duration}</div></div>
+      <span class="ca-conf" title="${caEsc(c.reasons.join('\n'))}">Confidence: ${c.level.toUpperCase()}</span></div>`;
+  const sc = s.source_cost;
+  const kpi = (k, v, sub) => `<div class="ca-kpi"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
+  document.getElementById('caKpis').innerHTML = [
+    kpi('Data volume', caGb(s.source_gb), `${caNum(s.rows)} rows · ${caGb(s.delta_gb)} as Delta`),
+    kpi('Initial load', s.initial_duration, `${caNum(s.initial_cu_hours, 2)} CU-hours · ${caMoney(s.initial_cost_usd)}` + (sc ? ` + ${caMoney(sc.initial_usd)} Snowflake` : '')),
+    kpi('Each scheduled run', s.run_duration, `${caNum(s.monthly_cu_hours, 1)} CU-hours / month`),
+    kpi('OneLake storage', caGb(s.storage_gb), `${caMoney(s.storage_month_usd)} / month · ${caGb(s.storage_parts_gb.live_gb)} live, `
+      + `${caGb(s.storage_parts_gb.versions_gb)} old versions, ${caGb(s.storage_parts_gb.landing_gb)} landing files`),
+    kpi('Monthly run-rate', caMoney(s.monthly_total_usd), `${s.sku} ${s.pricing === 'reserved' ? 'reserved' : 'pay-as-you-go'} + storage` + (sc ? ' + source' : '')),
+    kpi('Recommended SKU', s.recommended_sku, s.recommended_sku === s.sku ? 'same as analysed' : `analysed on ${s.sku}`),
+  ].join('');
+  // Utilisation meter: other workloads + migration peak day vs target.
+  const base = Math.min(100, s.baseline_util_pct), load = s.initial_daily_pct, shown = Math.min(100 - base, load);
+  document.getElementById('caMeter').innerHTML = `<div class="ca-meter">
+      <div style="display:flex; justify-content:space-between; font-size:0.82rem; color:#334155; margin-bottom:8px;"><strong>Peak-day capacity use on ${s.sku}</strong>
+        <span>${(base + load).toFixed(1)}% ${base + load > 100 ? '— over 100%: background jobs get rejected' : ''}</span></div>
+      <div class="ca-bar"><div class="base" style="width:${base}%" title="Other workloads: ${base}%"></div>
+        <div class="${base + load > 100 ? 'over' : 'load'}" style="width:${shown}%; ${shown < 0.5 ? 'min-width:3px;' : ''}" title="This migration (peak day): ${load.toFixed(2)}%"></div>
+        <div class="tgt" style="left:${s.target_util_pct}%"><span>target ${s.target_util_pct}%</span></div></div>
+      <div class="ca-meter-legend"><span><i style="background:#94A3B8"></i>Other workloads ${base}%</span>
+        <span><i style="background:#D30E8C"></i>This migration ${load.toFixed(2)}% (initial load, per day)</span>
+        <span>Ongoing runs: ${s.ongoing_daily_pct.toFixed(2)}% per day</span></div></div>`;
+  document.getElementById('caRecs').innerHTML = d.recommendations.map(r => `<div class="insight-card ${r.severity}">
+      <h4>${caEsc(r.title)}</h4><p>${caEsc(r.description)}</p><p><strong>Do this:</strong> ${caEsc(r.recommendation)}</p>
+      ${r.saving_usd_month ? `<p class="ca-save">Saves about ${caMoney(r.saving_usd_month)} / month</p>` : ''}</div>`).join('');
+  const parts = [[`Capacity ${s.sku}`, s.capacity_month_usd], ['OneLake storage', s.storage_month_usd]];
+  if (sc) parts.push(['Snowflake source compute', sc.monthly_usd]);
+  const tot = parts.reduce((a, p) => a + p[1], 0) || 1;
+  document.getElementById('caBreak').innerHTML = parts.map(([k, v]) => `<div class="ca-break-row"><span>${k}</span>
+      <div class="b" style="width:${Math.max(1, v / tot * 100)}%" title="${k}: ${caMoney(v)} (${(v / tot * 100).toFixed(0)}%)"></div><strong style="text-align:right;">${caMoney(v)}</strong></div>`).join('')
+    + `<div class="ca-break-row" style="border:none;"><strong>Total / month</strong><span></span><strong style="text-align:right;">${caMoney(s.monthly_total_usd)}</strong></div>
+      <p style="font-size:0.78rem; color:#64748B; margin:6px 0 0;">Of the capacity, this migration's runs use about ${caMoney(s.monthly_usage_cost_usd)} / month worth of CU-hours; the rest is headroom for other workloads.</p>`;
+  const maxPct = Math.max(...d.skus.map(k => k.initial_daily_pct), 1);
+  document.getElementById('caSkuTable').innerHTML = `<thead><tr><th>SKU</th><th>CU</th><th style="min-width:180px;">Peak day (migration)</th><th>Ongoing / day</th><th>Initial load</th>
+      <th style="text-align:right;">Pay-as-you-go / mo</th><th style="text-align:right;">Reserved / mo</th><th style="text-align:right;">Paused between runs / mo</th><th>Verdict</th></tr></thead><tbody>`
+    + d.skus.map(k => { const [i, l] = VERDICT[k.verdict];
+      return `<tr class="${k.selected ? 'sel' : ''}" onclick="caPickSku('${k.sku}')" title="Analyse on ${k.sku}">
+        <td><strong>${k.sku}</strong>${k.recommended ? ' <span class="ca-pill fits" style="margin-left:4px;">recommended</span>' : ''}</td><td>${k.cu}</td>
+        <td><div class="ca-mini"><div class="b ${k.verdict === 'throttles' ? 'over' : ''}" style="width:${Math.min(120, k.initial_daily_pct / maxPct * 120)}px"></div>${k.initial_daily_pct < 0.01 ? '<0.01' : caNum(k.initial_daily_pct, 2)}%</div></td>
+        <td>${k.ongoing_daily_pct < 0.01 ? '<0.01' : caNum(k.ongoing_daily_pct, 2)}%</td>
+        <td>${k.initial_duration}${k.fits_time ? '' : ' <span title="Longer than your load window" style="color:#B45309;">⏱</span>'}</td>
+        <td style="text-align:right;">${caMoney(k.payg_month)}</td><td style="text-align:right;">${caMoney(k.reserved_month)}</td><td style="text-align:right;">${caMoney(k.paused_month)}</td>
+        <td><span class="ca-pill ${k.verdict}"><span class="material-icons-outlined">${i}</span>${l}</span></td></tr>`; }).join('') + '</tbody>';
+  const maxShare = Math.max(...d.tables.map(t => t.share_pct), 1);
+  document.getElementById('caTblTable').innerHTML = `<thead><tr><th>Table</th><th>Load</th><th style="text-align:right;">Rows</th><th style="text-align:right;">Source</th><th style="text-align:right;">Delta</th>
+      <th>Initial time</th><th style="min-width:130px;">Share of load</th><th style="text-align:right;">Initial $</th><th style="text-align:right;">Monthly $</th><th>Advice</th></tr></thead><tbody>`
+    + d.tables.map(t => `<tr><td><strong>${caEsc(t.name)}</strong><div style="font-size:0.72rem; color:#94A3B8;">size from ${caEsc(t.size_source)}</div></td><td>${t.load_type}</td>
+        <td style="text-align:right;">${caNum(t.rows)}</td><td style="text-align:right;">${caGb(t.source_gb)}</td><td style="text-align:right;">${caGb(t.delta_gb)}</td>
+        <td>${caDur(t.initial_sec)}</td><td><div class="ca-mini"><div class="b" style="width:${Math.max(2, t.share_pct / maxShare * 80)}px"></div>${t.share_pct}%</div></td>
+        <td style="text-align:right;">${caMoney(t.initial_cost_usd)}</td><td style="text-align:right;">${caMoney(t.monthly_cost_usd)}</td>
+        <td style="font-size:0.8rem; color:${t.advice === 'OK' ? '#16A34A' : '#92400E'};">${caEsc(t.advice)}</td></tr>`).join('') + '</tbody>';
+  document.getElementById('caTrace').innerHTML = `<table class="gv-table ca-trace" style="margin-top:10px;"><thead><tr><th>Step</th><th>Formula</th><th>Result</th></tr></thead><tbody>`
+    + d.calculation.map(x => `<tr><td>${caEsc(x.label)}</td><td>${caEsc(x.formula)}</td><td>${caEsc(x.value)}</td></tr>`).join('') + `</tbody></table>
+    <div style="font-size:0.82rem; color:#475569; margin-top:10px;"><strong>Confidence ${c.level}:</strong> ${c.reasons.map(caEsc).join(' ')}</div>
+    <p style="font-size:0.78rem; color:#64748B; margin:8px 0 0;">Estimates use list prices in USD and the rates above. Prices vary by region and agreement — confirm with the Azure pricing calculator,
+      and once loads run, compare with the Fabric Capacity Metrics app. The in-app engine runs on the App Service (already paid for), so it uses capacity only for OneLake reads and writes.</p>`;
+}
+function caExportCsv() {
+  if (!caLast) return;
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const s = caLast.summary;
+  const lines = [['Summary'], ['SKU', s.sku], ['Recommended SKU', s.recommended_sku], ['Verdict', s.verdict], ['Source GB', s.source_gb], ['Delta GB', s.delta_gb],
+    ['Initial load', s.initial_duration], ['Initial CU-hours', s.initial_cu_hours], ['Initial cost USD', s.initial_cost_usd],
+    ['Monthly total USD', s.monthly_total_usd], [], ['Table', 'Load', 'Rows', 'Source GB', 'Delta GB', 'Initial sec', 'Initial CU-s', 'Share %', 'Initial USD', 'Monthly USD', 'Advice'],
+    ...caLast.tables.map(t => [t.name, t.load_type, t.rows, t.source_gb, t.delta_gb, t.initial_sec, t.initial_cu_s, t.share_pct, t.initial_cost_usd, t.monthly_cost_usd, t.advice]),
+    [], ['SKU', 'CU', 'Peak day %', 'Ongoing %', 'Initial load', 'PAYG / mo', 'Reserved / mo', 'Paused / mo', 'Verdict'],
+    ...caLast.skus.map(k => [k.sku, k.cu, k.initial_daily_pct, k.ongoing_daily_pct, k.initial_duration, k.payg_month, k.reserved_month, k.paused_month, k.verdict]),
+    [], ['Step', 'Formula', 'Result'], ...caLast.calculation.map(x => [x.label, x.formula, x.value])];
+  const blob = new Blob([lines.map(r => r.map(q).join(',')).join('\r\n')], {type: 'text/csv'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'fabric-cost-estimate.csv';
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+document.addEventListener('DOMContentLoaded', () => { caInitSkus(); fgLoadCapacity(); fgLoadRoles(); });
 </script>
 
 {% else %}

@@ -26,9 +26,9 @@ from app.models.user_model import ROLE_PERMISSIONS, UserRole
 _READ_METHODS = {"GET", "HEAD", "OPTIONS"}
 
 # POST endpoints every signed-in role may call: they change nothing shared
-# (the AI assistant, and "optimize", which only computes insights).
+# (the AI assistant, "optimize" and the FinOps "estimate", which only compute).
 _ANY_ROLE_WRITE_PREFIXES = ("/api/chatbot/",)
-_ANY_ROLE_WRITE_PATHS = re.compile(r"^/api/(cost-governance|fabric-governance)/[^/]+/optimize/?$")
+_ANY_ROLE_WRITE_PATHS = re.compile(r"^/api/(cost-governance|fabric-governance)/[^/]+/(optimize|estimate)/?$")
 
 # Write endpoints reserved for admins (beyond /api/users, which is admin-only
 # for reads too).

@@ -119,12 +119,11 @@
 
   <div class="arch-flows" id="archFlows"></div>
 
-  <div class="arch-body">
-    <div class="arch-canvas" id="archCanvas">
-      <svg id="archSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 860" preserveAspectRatio="xMidYMid meet"></svg>
-    </div>
-    <aside class="arch-side" id="archSide"></aside>
+  <div class="arch-narr" id="archNarr"></div>
+  <div class="arch-canvas" id="archCanvas">
+    <svg id="archSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 860" preserveAspectRatio="xMidYMid meet"></svg>
   </div>
+  <aside class="arch-side" id="archSide"></aside>
   <div class="arch-legend">
     <span><i style="background:#64748B"></i>Users</span>
     <span><i style="background:#0EA5E9"></i>Data sources</span>
@@ -139,53 +138,61 @@
 </div>
 
 <style>
-  .arch-card { margin-bottom:28px; padding:20px 22px; }
+  .arch-card { margin-bottom:28px; padding:22px 24px; }
   .arch-tools { display:flex; gap:6px; align-items:center; }
-  .arch-tools input { padding:5px 10px 5px 30px; border:1px solid #E2E8F0; border-radius:8px; font-size:0.8rem; width:190px; }
-  .arch-btn { border:1px solid #E2E8F0; background:#fff; border-radius:8px; padding:4px 6px; cursor:pointer; color:#475569; display:flex; }
+  .arch-tools input { padding:7px 10px 7px 32px; border:1px solid #E2E8F0; border-radius:10px; font-size:0.88rem; width:220px; }
+  .arch-btn { border:1px solid #E2E8F0; background:#fff; border-radius:10px; padding:6px 8px; cursor:pointer; color:#475569; display:flex; align-items:center; gap:4px; font-size:0.85rem; font-weight:600; }
   .arch-btn:hover { border-color:#D30E8C; color:#D30E8C; }
-  .arch-btn .material-icons-outlined { font-size:18px; }
-  .arch-flows { display:flex; gap:6px; flex-wrap:wrap; margin:14px 0 10px; }
-  .arch-flow { padding:5px 12px; border-radius:16px; border:1px solid #E2E8F0; background:#fff; font-size:0.78rem; font-weight:600; color:#475569; cursor:pointer; display:flex; align-items:center; gap:5px; }
-  .arch-flow .material-icons-outlined { font-size:15px; }
+  .arch-btn .material-icons-outlined { font-size:20px; }
+  .arch-btn.primary { background:#D30E8C; border-color:#D30E8C; color:#fff; }
+  .arch-btn.primary:hover { background:#B00B74; color:#fff; }
+  .arch-flows { display:flex; gap:8px; flex-wrap:wrap; margin:16px 0 12px; }
+  .arch-flow { padding:8px 15px; border-radius:20px; border:1px solid #E2E8F0; background:#fff; font-size:0.9rem; font-weight:600; color:#475569; cursor:pointer; display:flex; align-items:center; gap:6px; transition:all .15s; }
+  .arch-flow .material-icons-outlined { font-size:18px; }
   .arch-flow:hover { border-color:#D30E8C; color:#D30E8C; }
-  .arch-flow.active { background:#D30E8C; border-color:#D30E8C; color:#fff; }
-  .arch-body { display:grid; grid-template-columns:minmax(0,1fr) 330px; gap:14px; }
-  .arch-canvas { border:1px solid #EDF2F7; border-radius:12px; background:#FBFCFE; overflow:hidden; height:620px; cursor:grab; user-select:none; }
+  .arch-flow.active { background:linear-gradient(135deg,#D30E8C,#9D174D); border-color:#D30E8C; color:#fff; box-shadow:0 4px 12px rgba(211,14,140,.25); }
+  .arch-narr { display:flex; align-items:center; gap:14px; min-height:58px; padding:10px 16px; margin-bottom:10px; border-radius:12px; background:linear-gradient(90deg,#FDF2F8,#F5F3FF); border:1px solid #F5D0E6; font-size:1rem; color:#1E293B; line-height:1.45; }
+  .arch-narr .badge { flex:none; min-width:58px; text-align:center; padding:5px 10px; border-radius:16px; background:#D30E8C; color:#fff; font-weight:700; font-size:0.85rem; }
+  .arch-narr .txt { flex:1; }
+  .arch-narr .ctl { display:flex; gap:6px; flex:none; }
+  .arch-canvas { position:relative; border:1px solid #E2E8F0; border-radius:14px; overflow:hidden; width:100%; aspect-ratio:1400 / 860; max-height:82vh; cursor:grab; user-select:none;
+                 background-color:#FBFCFE; background-image:radial-gradient(#E2E8F0 1px, transparent 1px); background-size:22px 22px; }
   .arch-canvas.dragging { cursor:grabbing; }
   .arch-canvas svg { width:100%; height:100%; display:block; }
-  .arch-side { border:1px solid #EDF2F7; border-radius:12px; padding:14px 16px; background:#fff; height:620px; overflow:auto; font-size:0.82rem; color:#334155; }
-  .arch-side h4 { margin:0 0 4px; font-size:1rem; color:#0F172A; }
-  .arch-side .kind { display:inline-block; font-size:0.68rem; font-weight:700; color:#fff; padding:2px 8px; border-radius:8px; text-transform:uppercase; letter-spacing:0.3px; }
-  .arch-side ul { margin:6px 0 10px; padding-left:18px; line-height:1.6; }
-  .arch-side .files { font-family:Consolas, monospace; font-size:0.72rem; background:#F1F5F9; border-radius:6px; padding:6px 8px; line-height:1.6; word-break:break-all; }
-  .arch-side .sec { font-size:0.72rem; font-weight:700; color:#64748B; text-transform:uppercase; letter-spacing:0.4px; margin-top:10px; }
-  .arch-side .links a { display:inline-block; margin:2px 6px 2px 0; font-size:0.76rem; }
-  .arch-step { display:flex; gap:8px; padding:7px 8px; border-radius:8px; cursor:pointer; line-height:1.45; }
+  .arch-side { margin-top:14px; border:1px solid #E2E8F0; border-radius:14px; padding:18px 22px; background:#fff; font-size:0.95rem; color:#334155; line-height:1.55; }
+  .arch-side h4 { margin:0 0 4px; font-size:1.2rem; color:#0F172A; }
+  .arch-side .cols { display:grid; grid-template-columns:repeat(auto-fit, minmax(280px, 1fr)); gap:10px 28px; }
+  .arch-side .kind { display:inline-block; font-size:0.75rem; font-weight:700; color:#fff; padding:3px 10px; border-radius:10px; text-transform:uppercase; letter-spacing:0.4px; }
+  .arch-side ul { margin:6px 0 10px; padding-left:20px; }
+  .arch-side .files { font-family:Consolas, monospace; font-size:0.84rem; background:#F1F5F9; border-radius:8px; padding:8px 10px; line-height:1.7; word-break:break-all; }
+  .arch-side .sec { font-size:0.78rem; font-weight:700; color:#64748B; text-transform:uppercase; letter-spacing:0.5px; margin:12px 0 4px; }
+  .arch-side .links a { display:inline-block; margin:3px 6px 3px 0; font-size:0.88rem; }
+  .arch-step { display:flex; gap:10px; padding:9px 10px; border-radius:10px; cursor:pointer; }
   .arch-step:hover { background:#F8FAFC; }
   .arch-step.on { background:#FCEEF6; }
-  .arch-step b { flex:none; width:22px; height:22px; border-radius:50%; background:#E2E8F0; color:#475569; font-size:0.72rem; display:flex; align-items:center; justify-content:center; }
+  .arch-step b { flex:none; width:26px; height:26px; border-radius:50%; background:#E2E8F0; color:#475569; font-size:0.82rem; display:flex; align-items:center; justify-content:center; }
   .arch-step.on b { background:#D30E8C; color:#fff; }
-  .arch-legend { display:flex; gap:14px; flex-wrap:wrap; margin-top:10px; font-size:0.74rem; color:#64748B; align-items:center; }
-  .arch-legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+  .arch-fcard { display:flex; gap:12px; align-items:center; padding:12px 14px; border:1px solid #E2E8F0; border-radius:12px; cursor:pointer; transition:all .15s; }
+  .arch-fcard:hover { border-color:#D30E8C; box-shadow:0 4px 14px rgba(211,14,140,.12); }
+  .arch-fcard .material-icons-outlined { color:#D30E8C; font-size:24px; }
+  .arch-legend { display:flex; gap:16px; flex-wrap:wrap; margin-top:12px; font-size:0.85rem; color:#475569; align-items:center; }
+  .arch-legend i { display:inline-block; width:12px; height:12px; border-radius:4px; margin-right:6px; vertical-align:-1px; }
   #archSvg .node { cursor:pointer; transition:opacity .2s; }
-  #archSvg .node rect.box { transition:stroke-width .15s, filter .15s; }
-  #archSvg .node:hover rect.box, #archSvg .node.sel rect.box { stroke-width:2.6; filter:drop-shadow(0 4px 10px rgba(15,23,42,.18)); }
+  #archSvg .node rect.box { transition:stroke-width .15s; }
+  #archSvg .node:hover rect.box, #archSvg .node.sel rect.box { stroke-width:3; }
+  #archSvg .node:hover, #archSvg .node.sel { filter:drop-shadow(0 6px 12px rgba(15,23,42,.20)); }
   #archSvg .edge { transition:opacity .2s; }
-  #archSvg .edge path.line { fill:none; stroke:#94A3B8; stroke-width:1.5; }
-  #archSvg .edge.hot path.line { stroke:#D30E8C; stroke-width:2.6; stroke-dasharray:7 5; animation:archDash .8s linear infinite; }
+  #archSvg .edge path.line { fill:none; stroke:#A8B4C4; stroke-width:1.6; }
+  #archSvg .edge.hot path.line { stroke:#D30E8C; stroke-width:3; stroke-dasharray:8 6; animation:archDash .8s linear infinite; }
   #archSvg .edge .lbl { opacity:0; transition:opacity .2s; pointer-events:none; }
   #archSvg .edge.hot .lbl, #archSvg .edge.peek .lbl { opacity:1; }
-  #archSvg .edge.peek path.line { stroke:#64748B; stroke-width:2.2; }
-  #archSvg.focus .node:not(.lit), #archSvg.focus .group-dim { opacity:.22; }
-  #archSvg.focus .edge:not(.hot):not(.peek) { opacity:.12; }
-  #archSvg .node.match rect.box { stroke:#D30E8C; stroke-width:3; }
-  @keyframes archDash { to { stroke-dashoffset:-24; } }
-  @media (max-width:1100px) {
-    .arch-body { grid-template-columns:1fr; }
-    .arch-canvas { height:auto; aspect-ratio:1400 / 860; }
-    .arch-side { height:auto; max-height:420px; }
-  }
+  #archSvg .edge.peek path.line { stroke:#64748B; stroke-width:2.4; }
+  #archSvg.focus .node:not(.lit), #archSvg.focus .group-dim { opacity:.2; }
+  #archSvg.focus .edge:not(.hot):not(.peek) { opacity:.1; }
+  #archSvg .node.match rect.box { stroke:#D30E8C; stroke-width:3.5; }
+  #archSvg .ico { font-family:'Material Icons Outlined'; font-size:20px; }
+  @keyframes archDash { to { stroke-dashoffset:-28; } }
+  @media (max-width:900px) { .arch-narr { flex-wrap:wrap; } }
 </style>
 
 <script>
@@ -206,7 +213,7 @@
     {id: 'g-sf', x: 920, y: 440, w: 460, h: 160, title: 'Snowflake (SQL → Snowflake path)', color: '#29B5E8'},
     {id: 'g-plat', x: 20, y: 670, w: 1360, h: 170, title: 'Azure platform & DevOps', color: '#2563EB'},
   ];
-  const N = (id, kind, x, y, w, title, sub, icon, info) => ({id, kind, x, y, w, h: 50, title, sub, icon, ...info});
+  const N = (id, kind, x, y, w, title, sub, icon, info) => ({id, kind, x, y, w, h: 52, title, sub, icon, ...info});
   const NODES = [
     N('users', 'user', 30, 40, 190, 'Users', 'Browser · Admin / Developer / Viewer', 'groups', {
       desc: 'People use the Migration Studio in a web browser. What each person can see and do is decided by their role.',
@@ -283,7 +290,7 @@
       desc: 'Persistent App Service storage shared by both workers: client configs (no passwords), run history cache, data models and test cases, demo sandbox.',
       bullets: ['Fallback cache when LH_Control is unreachable', 'Never committed to Git (public repo)'],
       files: ['migrations/<client>.json', 'migrations/fabric_data_models.json', 'migrations/fabric_data_modeling_demo.sqlite']}),
-    N('host', 'app', 295, 584, 560, 'Container runtime', 'uvicorn · 2 workers · system-assigned managed identity · port 8000', 'deployed_code', {
+    N('host', 'app', 295, 584, 560, 'Container runtime', 'uvicorn · 2 workers · system-assigned managed identity · port 8000', 'widgets', {
       desc: 'The Docker image built from this repo, pulled from ACR. Dev web app: Insight-Sync2fab (running). Prod web app: Insight-Sync2fab-prod (stopped until prod is ready).',
       bullets: ['Managed identity: AcrPull, Key Vault get/list, Fabric workspace Contributor', 'Container logs kept 7 days'], files: ['Dockerfile', '_start_backend.ps1 / _stop_backend.ps1 (local)']}),
 
@@ -454,35 +461,52 @@
   }
   function render() {
     let out = `<defs><marker id="archArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 z" fill="#94A3B8"/></marker>
+      <path d="M0,0 L10,5 L0,10 z" fill="#A8B4C4"/></marker>
       <marker id="archArrowHot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M0,0 L10,5 L0,10 z" fill="#D30E8C"/></marker></defs>`;
+      <path d="M0,0 L10,5 L0,10 z" fill="#D30E8C"/></marker>
+      <filter id="archShadow" x="-10%" y="-20%" width="120%" height="150%"><feDropShadow dx="0" dy="2" stdDeviation="2.5" flood-color="#0F172A" flood-opacity="0.08"/></filter></defs>`;
     GROUPS.forEach(g => {
-      out += `<g class="group-dim"><rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="16" fill="${g.color}" fill-opacity="0.045" stroke="${g.color}" stroke-opacity="0.45" stroke-dasharray="${g.id === 'g-svc' || g.id === 'g-eng' ? '4 4' : '0'}"/>
-        <text x="${g.x + 14}" y="${g.y + 18}" font-size="12" font-weight="700" fill="${g.color}">${esc(g.title)}</text></g>`;
+      const tw = g.title.length * 7.4 + 26;
+      out += `<g class="group-dim"><rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="18" fill="${g.color}" fill-opacity="0.05" stroke="${g.color}" stroke-opacity="0.5" stroke-width="1.3" stroke-dasharray="${g.id === 'g-svc' || g.id === 'g-eng' ? '5 4' : '0'}"/>
+        <rect x="${g.x + 12}" y="${g.y - 11}" width="${tw}" height="22" rx="11" fill="${g.color}"/>
+        <text class="fit" data-max="${g.w - 24}" x="${g.x + 25}" y="${g.y + 4.5}" font-size="12.5" font-weight="700" fill="#fff">${esc(g.title)}</text></g>`;
     });
     EDGES.forEach(e => {
       const {d, mid} = edgePath(e);
-      const w = Math.min(230, e.label.length * 6.2 + 16);
-      out += `<g class="edge" id="ae-${e.id}"><path class="line" d="${d}" marker-end="url(#archArrow)" ${e.dashed ? 'stroke-dasharray="5 5"' : ''}/>
-        <g class="lbl"><rect x="${mid.x - w / 2}" y="${mid.y - 10}" width="${w}" height="20" rx="10" fill="#fff" stroke="#F5C6E4"/>
-        <text x="${mid.x}" y="${mid.y + 4}" font-size="10.5" text-anchor="middle" fill="#9D174D">${esc(e.label)}</text></g></g>`;
+      const w = Math.min(280, e.label.length * 7 + 22);
+      out += `<g class="edge" id="ae-${e.id}"><path class="line" d="${d}" marker-end="url(#archArrow)" ${e.dashed ? 'stroke-dasharray="6 5"' : ''}/>
+        <g class="lbl"><rect x="${mid.x - w / 2}" y="${mid.y - 12}" width="${w}" height="24" rx="12" fill="#fff" stroke="#D30E8C" stroke-opacity="0.5"/>
+        <text x="${mid.x}" y="${mid.y + 4.5}" font-size="12.5" font-weight="600" text-anchor="middle" fill="#9D174D">${esc(e.label)}</text></g></g>`;
     });
     NODES.forEach(n => {
       const [c] = KIND[n.kind];
+      const tx = n.x + 44, max = n.w - 52;
       out += `<g class="node" id="an-${n.id}" data-id="${n.id}" tabindex="0" role="button" aria-label="${esc(n.title)}">
-        <rect class="box" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="10" fill="#fff" stroke="${c}" stroke-width="1.4"/>
-        <rect x="${n.x}" y="${n.y}" width="6" height="${n.h}" rx="3" fill="${c}"/>
-        <text x="${n.x + 16}" y="${n.y + 21}" font-size="12.5" font-weight="700" fill="#0F172A">${esc(n.title)}</text>
-        <text x="${n.x + 16}" y="${n.y + 37}" font-size="10" fill="#64748B">${esc(n.sub)}</text>
+        <rect class="box" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="12" fill="#fff" stroke="${c}" stroke-width="1.6" filter="url(#archShadow)"/>
+        <circle cx="${n.x + 22}" cy="${n.y + n.h / 2}" r="15" fill="${c}" fill-opacity="0.13"/>
+        <text class="ico" x="${n.x + 22}" y="${n.y + n.h / 2 + 10}" text-anchor="middle" fill="${c}">${n.icon}</text>
+        <text class="fit" data-max="${max}" x="${tx}" y="${n.y + 23}" font-size="14.5" font-weight="700" fill="#0F172A">${esc(n.title)}</text>
+        <text class="fit" data-max="${max}" x="${tx}" y="${n.y + 41}" font-size="11.5" fill="#475569">${esc(n.sub)}</text>
         <title>${esc(n.title)} — ${esc(n.sub)}</title></g>`;
     });
     svg.innerHTML = out;
+    fitText();
     svg.querySelectorAll('.node').forEach(g => {
       g.addEventListener('click', ev => { ev.stopPropagation(); selectNode(g.dataset.id); });
       g.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); selectNode(g.dataset.id); } });
       g.addEventListener('mouseenter', () => peek(g.dataset.id, true));
       g.addEventListener('mouseleave', () => peek(g.dataset.id, false));
+    });
+  }
+  // Shrink any label wider than its box; size the group title pills to their text.
+  function fitText() {
+    svg.querySelectorAll('text.fit').forEach(t => {
+      const max = +t.dataset.max;
+      let len = 0;
+      try { len = t.getComputedTextLength(); } catch (_) { return; }
+      if (len > max) { t.setAttribute('textLength', max); t.setAttribute('lengthAdjust', 'spacingAndGlyphs'); len = max; }
+      const pill = t.previousElementSibling;
+      if (pill && pill.tagName === 'rect' && t.closest('.group-dim')) pill.setAttribute('width', len + 26);
     });
   }
   function peek(id, on) {
@@ -510,37 +534,45 @@
 
   // ── Side panel ───────────────────────────────────────────────
   const side = document.getElementById('archSide');
+  const narr = document.getElementById('archNarr');
+  const ctl = () => `<div class="ctl">
+      <button class="arch-btn" onclick="archStep(-1)" title="Previous step"><span class="material-icons-outlined">skip_previous</span></button>
+      <button class="arch-btn primary" onclick="archPlay()" title="${playTimer ? 'Pause' : 'Play'}"><span class="material-icons-outlined">${playTimer ? 'pause' : 'play_arrow'}</span>${playTimer ? 'Pause' : 'Play'}</button>
+      <button class="arch-btn" onclick="archStep(1)" title="Next step"><span class="material-icons-outlined">skip_next</span></button>
+    </div>`;
   function showOverview() {
+    narr.innerHTML = `<span class="material-icons-outlined" style="color:#D30E8C; font-size:26px;">touch_app</span>
+      <span class="txt"><strong>Click any box</strong> to see what it does, or pick a flow above and press <strong>Play</strong> to follow the data step by step.</span>`;
     side.innerHTML = `<h4>How the pieces fit</h4>
-      <p style="margin:4px 0 8px;">Insight Migration Studio is one FastAPI web app in a Docker container on Azure App Service. It reads from your source systems,
+      <p style="margin:4px 0 12px;">Insight Migration Studio is one FastAPI web app in a Docker container on Azure App Service. It reads from your source systems,
         lands data in Microsoft Fabric (Bronze → Silver → Gold) or Snowflake, and keeps every password in Azure Key Vault.</p>
-      <div class="sec">Pick a flow</div>
-      ${FLOWS.slice(1).map(f => `<div class="arch-step" onclick="archFlow('${f.id}')"><b><span class="material-icons-outlined" style="font-size:14px">${f.icon}</span></b><span><strong>${esc(f.name)}</strong> · ${f.steps.length} steps</span></div>`).join('')}
-      <div class="sec">Or click a component</div>
-      <p style="margin:4px 0;">Each box shows what it does, where it lives in the code, and which pages use it.</p>`;
+      <div class="cols">${FLOWS.slice(1).map(f => `<div class="arch-fcard" onclick="archFlow('${f.id}')"><span class="material-icons-outlined">${f.icon}</span>
+        <span><strong>${esc(f.name)}</strong><br><span style="color:#64748B; font-size:0.85rem;">${f.steps.length} steps · ${esc(f.steps[0].t.split('.')[0])}…</span></span></div>`).join('')}</div>`;
   }
   function showFlow() {
-    side.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-        <h4>${esc(flow.name)}</h4>
-        <div style="display:flex; gap:4px;">
-          <button class="arch-btn" onclick="archStep(-1)" title="Previous step"><span class="material-icons-outlined">skip_previous</span></button>
-          <button class="arch-btn" id="archPlayBtn" onclick="archPlay()" title="Play"><span class="material-icons-outlined">${playTimer ? 'pause' : 'play_arrow'}</span></button>
-          <button class="arch-btn" onclick="archStep(1)" title="Next step"><span class="material-icons-outlined">skip_next</span></button>
-        </div></div>
-      <div style="margin-top:8px;">${flow.steps.map((s, i) => `<div class="arch-step ${i === stepIdx ? 'on' : ''}" onclick="archGo(${i})"><b>${i + 1}</b><span>${esc(s.t)}</span></div>`).join('')}</div>`;
+    const s = flow.steps[stepIdx];
+    narr.innerHTML = `<span class="badge">${stepIdx + 1} / ${flow.steps.length}</span><span class="txt">${esc(s ? s.t : '')}</span>${ctl()}`;
+    const half = Math.ceil(flow.steps.length / 2);
+    const col = (from, to) => flow.steps.slice(from, to).map((x, j) => { const i = from + j;
+      return `<div class="arch-step ${i === stepIdx ? 'on' : ''}" onclick="archGo(${i})"><b>${i + 1}</b><span>${esc(x.t)}</span></div>`; }).join('');
+    side.innerHTML = `<h4><span class="material-icons-outlined" style="font-size:22px; vertical-align:-4px; color:#D30E8C">${flow.icon}</span> ${esc(flow.name)}</h4>
+      <div class="cols" style="margin-top:8px;"><div>${col(0, half)}</div><div>${col(half, flow.steps.length)}</div></div>`;
   }
   function showNode(n) {
     const [c, label] = KIND[n.kind];
     const conns = EDGES.filter(e => e.from === n.id || e.to === n.id);
+    narr.innerHTML = `<span class="material-icons-outlined" style="color:${c}; font-size:28px;">${n.icon}</span>
+      <span class="txt"><strong>${esc(n.title)}</strong> — ${esc(n.desc || n.sub)}</span>
+      <div class="ctl"><button class="arch-btn" onclick="archClear()"><span class="material-icons-outlined">close</span>Clear</button></div>`;
     side.innerHTML = `<span class="kind" style="background:${c}">${label}</span>
-      <h4 style="margin-top:6px;"><span class="material-icons-outlined" style="font-size:18px; vertical-align:-3px; color:${c}">${n.icon}</span> ${esc(n.title)}</h4>
-      <div style="color:#64748B; font-size:0.78rem;">${esc(n.sub)}</div>
-      <p style="margin:8px 0;">${esc(n.desc || '')}</p>
-      ${n.bullets ? `<ul>${n.bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}
-      ${conns.length ? `<div class="sec">Connections</div><ul>${conns.map(e => `<li>${e.from === n.id ? '→ ' + esc(byId[e.to].title) : '← ' + esc(byId[e.from].title)} <span style="color:#94A3B8">· ${esc(e.label)}</span></li>`).join('')}</ul>` : ''}
-      ${n.files ? `<div class="sec">In the code</div><div class="files">${n.files.map(esc).join('<br>')}</div>` : ''}
-      ${n.links ? `<div class="sec">Open page</div><div class="links">${n.links.map(([t, h]) => `<a href="${h}" class="btn btn-outline" style="padding:3px 10px;">${esc(t)}</a>`).join('')}</div>` : ''}
-      <div style="margin-top:12px;"><a href="#" onclick="archClear();return false;" style="font-size:0.76rem;">← Back to overview</a></div>`;
+      <h4 style="margin-top:8px;"><span class="material-icons-outlined" style="font-size:22px; vertical-align:-4px; color:${c}">${n.icon}</span> ${esc(n.title)}</h4>
+      <div style="color:#64748B;">${esc(n.sub)}</div>
+      <div class="cols" style="margin-top:10px;">
+        <div>${n.bullets ? `<div class="sec">Key points</div><ul>${n.bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : `<div class="sec">About</div><p style="margin:0;">${esc(n.desc || '')}</p>`}
+          ${n.links ? `<div class="sec">Open page</div><div class="links">${n.links.map(([t, h]) => `<a href="${h}" class="btn btn-outline" style="padding:4px 12px;">${esc(t)}</a>`).join('')}</div>` : ''}</div>
+        <div>${conns.length ? `<div class="sec">Connections (${conns.length})</div><ul>${conns.map(e => `<li>${e.from === n.id ? '→ ' + esc(byId[e.to].title) : '← ' + esc(byId[e.from].title)} <span style="color:#94A3B8">· ${esc(e.label)}</span></li>`).join('')}</ul>` : ''}</div>
+        <div>${n.files ? `<div class="sec">In the code</div><div class="files">${n.files.map(esc).join('<br>')}</div>` : ''}</div>
+      </div>`;
   }
   function selectNode(id) {
     stopPlay();
@@ -633,7 +665,7 @@
     clone.setAttribute('viewBox', `0 0 ${FULL.w} ${FULL.h}`);
     clone.setAttribute('width', FULL.w); clone.setAttribute('height', FULL.h);
     clone.setAttribute('font-family', 'Segoe UI, Arial, sans-serif');
-    clone.querySelectorAll('.lbl').forEach(l => l.remove());
+    clone.querySelectorAll('.lbl, .ico').forEach(l => l.remove());   // icon-font glyphs do not exist outside the app
     clone.querySelectorAll('[class]').forEach(el => el.removeAttribute('class'));
     const blob = new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone)], {type: 'image/svg+xml'});
     const a = document.createElement('a');
@@ -644,6 +676,7 @@
 
   svg.setAttribute('font-family', 'Segoe UI, Arial, sans-serif');
   render(); renderFlowChips(); showOverview();
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { svg.querySelectorAll('text.fit').forEach(t => t.removeAttribute('textLength')); fitText(); });
 })();
 </script>
 
@@ -1111,9 +1144,12 @@ const TOOLS = [
   {
     id: 'cost-governance', step: 10, name: 'FinOps', icon: 'savings', path: '/cost-governance',
     color: '#16A085', category: 'operations',
-    shortDesc: 'Track Snowflake credit usage, optimize warehouses, and enforce governance policies. SQL → Snowflake path only.',
-    description: 'Cost & Governance helps you stay within budget and maintain compliance on the SQL → Snowflake path. Track credit consumption by warehouse, user, and query; get warehouse-sizing and auto-suspend recommendations; and define governance policies for data access, retention, and tagging. On Fabric-destination paths it shows Fabric capacity and workspace details, workspace RBAC, and cost/optimization insights from run history.',
+    shortDesc: 'Snowflake credit usage and optimization; on Fabric paths, the AI Cost Advisor estimates migration cost and the right F-SKU.',
+    description: 'Cost & Governance helps you stay within budget and maintain compliance on the SQL → Snowflake path. Track credit consumption by warehouse, user, and query; get warehouse-sizing and auto-suspend recommendations; and define governance policies for data access, retention, and tagging. On Fabric-destination paths it shows Fabric capacity and workspace details, workspace RBAC, cost/optimization insights from run history, and the AI Cost Advisor: pick tables (from Assessment, Job Configuration or a quick scenario) and a SKU, and it estimates load time, CU consumption, OneLake storage and monthly cost, says whether the SKU can carry the load, recommends the smallest SKU that fits, and shows every formula — no capacity-admin access needed.',
     features: [
+      'AI Cost Advisor (Fabric): time, CU-hours, % of capacity, storage and monthly cost per SKU, with a step-by-step calculation trace',
+      'SKU comparison F2–F2048: pay-as-you-go, reserved and paused-between-runs pricing',
+      'Per-table cost share and advice (incremental loads, Spark for large tables)',
       'Credit consumption breakdown by warehouse/user/query',
       'Cost trend analysis with forecasting',
       'Warehouse optimization recommendations (rightsizing, auto-suspend tuning)',
@@ -1125,8 +1161,9 @@ const TOOLS = [
       'Set auto-suspend to 5 minutes or less for development warehouses',
       'Use Snowflake account-level resource monitors as a safety net in addition to this page',
     ],
-    apis: ['GET /api/cost-governance/{client_id}/summary', 'GET /api/cost-governance/{client_id}/optimize'],
-    tags: ['Credits', 'Optimization', 'Policies', 'Snowflake-only'],
+    apis: ['GET /api/cost-governance/{client_id}/summary', 'GET /api/cost-governance/{client_id}/optimize',
+           'GET /api/fabric-governance/{client_id}/estimate/inventory', 'POST /api/fabric-governance/{client_id}/estimate'],
+    tags: ['Credits', 'Optimization', 'Policies', 'Cost estimate', 'Fabric SKU'],
   },
   {
     id: 'reports', step: 11, name: 'Reports', icon: 'summarize', path: '/reports',
