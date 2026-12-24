@@ -93,6 +93,560 @@
 
 </div>
 
+<!-- ═══════ Interactive Architecture ═══════ -->
+<div class="card arch-card" id="architecture">
+  <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:12px; flex-wrap:wrap;">
+    <div style="display:flex; align-items:center; gap:10px;">
+      <div style="width:40px; height:40px; border-radius:10px; background:#D30E8C; display:flex; align-items:center; justify-content:center;">
+        <span class="material-icons-outlined" style="color:#fff; font-size:22px;">account_tree</span>
+      </div>
+      <div>
+        <h3 style="margin:0; font-size:1.05rem; color:#1A202C;">Application Architecture</h3>
+        <p style="margin:2px 0 0; font-size:0.8rem; color:#718096;">Click any component for details · pick a flow and press <strong>Play</strong> to walk through it step by step · drag to pan, Ctrl + scroll to zoom</p>
+      </div>
+    </div>
+    <div class="arch-tools">
+      <div style="position:relative;">
+        <span class="material-icons-outlined" style="position:absolute; left:8px; top:6px; font-size:16px; color:#A0AEC0;">search</span>
+        <input type="text" id="archSearch" placeholder="Find a component…" oninput="archFind(this.value)">
+      </div>
+      <button class="arch-btn" onclick="archZoom(1.2)" title="Zoom in"><span class="material-icons-outlined">zoom_in</span></button>
+      <button class="arch-btn" onclick="archZoom(1/1.2)" title="Zoom out"><span class="material-icons-outlined">zoom_out</span></button>
+      <button class="arch-btn" onclick="archFit()" title="Fit to view"><span class="material-icons-outlined">fit_screen</span></button>
+      <button class="arch-btn" onclick="archDownload()" title="Download as SVG"><span class="material-icons-outlined">download</span></button>
+    </div>
+  </div>
+
+  <div class="arch-flows" id="archFlows"></div>
+
+  <div class="arch-body">
+    <div class="arch-canvas" id="archCanvas">
+      <svg id="archSvg" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1400 860" preserveAspectRatio="xMidYMid meet"></svg>
+    </div>
+    <aside class="arch-side" id="archSide"></aside>
+  </div>
+  <div class="arch-legend">
+    <span><i style="background:#64748B"></i>Users</span>
+    <span><i style="background:#0EA5E9"></i>Data sources</span>
+    <span><i style="background:#D30E8C"></i>App (UI · API · security)</span>
+    <span><i style="background:#7C3AED"></i>Services</span>
+    <span><i style="background:#F59E0B"></i>Engines &amp; storage</span>
+    <span><i style="background:#0F766E"></i>Microsoft Fabric</span>
+    <span><i style="background:#29B5E8"></i>Snowflake</span>
+    <span><i style="background:#2563EB"></i>Azure platform &amp; DevOps</span>
+    <span style="margin-left:auto;">Dashed = optional / paused</span>
+  </div>
+</div>
+
+<style>
+  .arch-card { margin-bottom:28px; padding:20px 22px; }
+  .arch-tools { display:flex; gap:6px; align-items:center; }
+  .arch-tools input { padding:5px 10px 5px 30px; border:1px solid #E2E8F0; border-radius:8px; font-size:0.8rem; width:190px; }
+  .arch-btn { border:1px solid #E2E8F0; background:#fff; border-radius:8px; padding:4px 6px; cursor:pointer; color:#475569; display:flex; }
+  .arch-btn:hover { border-color:#D30E8C; color:#D30E8C; }
+  .arch-btn .material-icons-outlined { font-size:18px; }
+  .arch-flows { display:flex; gap:6px; flex-wrap:wrap; margin:14px 0 10px; }
+  .arch-flow { padding:5px 12px; border-radius:16px; border:1px solid #E2E8F0; background:#fff; font-size:0.78rem; font-weight:600; color:#475569; cursor:pointer; display:flex; align-items:center; gap:5px; }
+  .arch-flow .material-icons-outlined { font-size:15px; }
+  .arch-flow:hover { border-color:#D30E8C; color:#D30E8C; }
+  .arch-flow.active { background:#D30E8C; border-color:#D30E8C; color:#fff; }
+  .arch-body { display:grid; grid-template-columns:minmax(0,1fr) 330px; gap:14px; }
+  .arch-canvas { border:1px solid #EDF2F7; border-radius:12px; background:#FBFCFE; overflow:hidden; height:620px; cursor:grab; user-select:none; }
+  .arch-canvas.dragging { cursor:grabbing; }
+  .arch-canvas svg { width:100%; height:100%; display:block; }
+  .arch-side { border:1px solid #EDF2F7; border-radius:12px; padding:14px 16px; background:#fff; height:620px; overflow:auto; font-size:0.82rem; color:#334155; }
+  .arch-side h4 { margin:0 0 4px; font-size:1rem; color:#0F172A; }
+  .arch-side .kind { display:inline-block; font-size:0.68rem; font-weight:700; color:#fff; padding:2px 8px; border-radius:8px; text-transform:uppercase; letter-spacing:0.3px; }
+  .arch-side ul { margin:6px 0 10px; padding-left:18px; line-height:1.6; }
+  .arch-side .files { font-family:Consolas, monospace; font-size:0.72rem; background:#F1F5F9; border-radius:6px; padding:6px 8px; line-height:1.6; word-break:break-all; }
+  .arch-side .sec { font-size:0.72rem; font-weight:700; color:#64748B; text-transform:uppercase; letter-spacing:0.4px; margin-top:10px; }
+  .arch-side .links a { display:inline-block; margin:2px 6px 2px 0; font-size:0.76rem; }
+  .arch-step { display:flex; gap:8px; padding:7px 8px; border-radius:8px; cursor:pointer; line-height:1.45; }
+  .arch-step:hover { background:#F8FAFC; }
+  .arch-step.on { background:#FCEEF6; }
+  .arch-step b { flex:none; width:22px; height:22px; border-radius:50%; background:#E2E8F0; color:#475569; font-size:0.72rem; display:flex; align-items:center; justify-content:center; }
+  .arch-step.on b { background:#D30E8C; color:#fff; }
+  .arch-legend { display:flex; gap:14px; flex-wrap:wrap; margin-top:10px; font-size:0.74rem; color:#64748B; align-items:center; }
+  .arch-legend i { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:5px; vertical-align:-1px; }
+  #archSvg .node { cursor:pointer; transition:opacity .2s; }
+  #archSvg .node rect.box { transition:stroke-width .15s, filter .15s; }
+  #archSvg .node:hover rect.box, #archSvg .node.sel rect.box { stroke-width:2.6; filter:drop-shadow(0 4px 10px rgba(15,23,42,.18)); }
+  #archSvg .edge { transition:opacity .2s; }
+  #archSvg .edge path.line { fill:none; stroke:#94A3B8; stroke-width:1.5; }
+  #archSvg .edge.hot path.line { stroke:#D30E8C; stroke-width:2.6; stroke-dasharray:7 5; animation:archDash .8s linear infinite; }
+  #archSvg .edge .lbl { opacity:0; transition:opacity .2s; pointer-events:none; }
+  #archSvg .edge.hot .lbl, #archSvg .edge.peek .lbl { opacity:1; }
+  #archSvg .edge.peek path.line { stroke:#64748B; stroke-width:2.2; }
+  #archSvg.focus .node:not(.lit), #archSvg.focus .group-dim { opacity:.22; }
+  #archSvg.focus .edge:not(.hot):not(.peek) { opacity:.12; }
+  #archSvg .node.match rect.box { stroke:#D30E8C; stroke-width:3; }
+  @keyframes archDash { to { stroke-dashoffset:-24; } }
+  @media (max-width:1100px) {
+    .arch-body { grid-template-columns:1fr; }
+    .arch-canvas { height:auto; aspect-ratio:1400 / 860; }
+    .arch-side { height:auto; max-height:420px; }
+  }
+</style>
+
+<script>
+(() => {
+  // ── Components ───────────────────────────────────────────────
+  // kind -> colour; x/y/w/h in the 1400 x 860 viewBox.
+  const KIND = {
+    user: ['#64748B', 'User'], source: ['#0EA5E9', 'Data source'], app: ['#D30E8C', 'App'], svc: ['#7C3AED', 'Service'],
+    engine: ['#F59E0B', 'Engine'], store: ['#F59E0B', 'Storage'], fabric: ['#0F766E', 'Microsoft Fabric'],
+    snow: ['#29B5E8', 'Snowflake'], azure: ['#2563EB', 'Azure / DevOps'],
+  };
+  const GROUPS = [
+    {id: 'g-src', x: 20, y: 150, w: 210, h: 330, title: 'Data sources', color: '#0EA5E9'},
+    {id: 'g-app', x: 260, y: 20, w: 630, h: 620, title: 'Azure App Service · Insight-Sync2fab (Docker, Linux P1v3)', color: '#D30E8C'},
+    {id: 'g-svc', x: 280, y: 214, w: 590, h: 196, title: 'Service layer (app/services)', color: '#7C3AED'},
+    {id: 'g-eng', x: 280, y: 424, w: 590, h: 150, title: 'Engines & storage (app/engine)', color: '#F59E0B'},
+    {id: 'g-fab', x: 920, y: 20, w: 460, h: 400, title: 'Microsoft Fabric workspace (medallion)', color: '#0F766E'},
+    {id: 'g-sf', x: 920, y: 440, w: 460, h: 160, title: 'Snowflake (SQL → Snowflake path)', color: '#29B5E8'},
+    {id: 'g-plat', x: 20, y: 670, w: 1360, h: 170, title: 'Azure platform & DevOps', color: '#2563EB'},
+  ];
+  const N = (id, kind, x, y, w, title, sub, icon, info) => ({id, kind, x, y, w, h: 50, title, sub, icon, ...info});
+  const NODES = [
+    N('users', 'user', 30, 40, 190, 'Users', 'Browser · Admin / Developer / Viewer', 'groups', {
+      desc: 'People use the Migration Studio in a web browser. What each person can see and do is decided by their role.',
+      bullets: ['Admin: everything, including User Management', 'Developer: run and change migrations', 'Viewer: read-only (every POST/PUT/DELETE is refused)'],
+      links: [['Users', '/users']]}),
+    N('sql', 'source', 35, 190, 180, 'SQL Server / Azure SQL', 'pyodbc · ODBC Driver 18', 'storage', {
+      desc: 'Relational sources for the SQL → Snowflake and SQL Server / Azure SQL → Fabric paths.',
+      bullets: ['Password comes from Key Vault (source-Azuresql-password / source-Sqlserver-password)', 'Serverless Azure SQL may need a retry while it wakes up'],
+      files: ['app/engine/source_connector.py']}),
+    N('mysql', 'source', 35, 260, 180, 'MySQL', 'SQL → Snowflake path', 'dns', {
+      desc: 'Additional relational source supported on the SQL → Snowflake path.', files: ['app/engine/source_connector.py']}),
+    N('sfsrc', 'source', 35, 330, 180, 'Snowflake (source)', 'Snowflake → Fabric path', 'ac_unit', {
+      desc: 'Snowflake as the source system when migrating into Microsoft Fabric.',
+      bullets: ['Password: Key Vault secret source-Snowflake-password'], files: ['app/engine/snowflake_source_connector.py', 'app/services/snowflake_source_service.py']}),
+    N('synapse', 'source', 35, 400, 180, 'Azure Synapse', 'Synapse → Fabric path', 'hub', {
+      desc: 'Azure Synapse Analytics dedicated / serverless SQL as a source for Fabric.',
+      bullets: ['Password: Key Vault secret source-Azuresynapse-password'], files: ['app/engine/synapse_source_connector.py', 'app/services/synapse_assessment_service.py']}),
+
+    N('auth', 'app', 290, 60, 270, 'Auth & RBAC middleware', 'Signed session cookie · role checks', 'shield', {
+      desc: 'Every page and every /api call passes through here. Sessions are signed cookies (12-hour lifetime); API calls are checked against the role.',
+      bullets: ['Login with a PBKDF2 password hash (ADMIN_PASSWORD_HASH, user store)', 'access_control.check_api: write methods need a write role', '/api/health is public for the deployment smoke test',
+        'Microsoft (Entra) sign-in on the site is switched off on dev; in-app SSO is on hold'],
+      files: ['app/main.py (_require_api_session)', 'app/services/access_control.py', 'app/services/user_service.py', 'app/services/sso_service.py']}),
+    N('webui', 'app', 590, 60, 280, 'Web UI', 'Jinja2 pages · 12 workflow steps · Help', 'web', {
+      desc: 'Server-rendered pages (one per workflow step). The active migration path decides which pages and forms are shown.',
+      bullets: ['Dashboard → Settings → Assessment → … → Data Modeling', 'Chart.js charts, live job status polling', 'Floating Migration Assistant on every page'],
+      files: ['app/templates/layout.html', 'app/templates/carts/*.html', 'app/templates/help.html'], links: [['Dashboard', '/dashboard']]}),
+    N('api', 'app', 290, 140, 270, 'FastAPI routers', '/api/* JSON endpoints', 'api', {
+      desc: 'REST endpoints used by the pages. Routers are thin: they validate input (pydantic) and call the service layer.',
+      bullets: ['/api/settings, /api/migration-path, /api/assessment, /api/conversion', '/api/fabric (data movement, layers, LH_Control), /api/fabric-scheduler', '/api/validation, /api/monitoring, /api/reports, /api/cost-governance', '/api/fabric-data-modeling (models, tests, demo, AI design)'],
+      files: ['app/api/*.py', 'app/main.py (router registration)']}),
+    N('assistant', 'app', 590, 140, 280, 'Migration Assistant', 'Rule-based chat · no external LLM', 'smart_toy', {
+      desc: 'The chat widget answers workflow and troubleshooting questions with built-in rules, so no prompts or data are sent to an outside AI service.',
+      bullets: ['Never echoes passwords, tokens or connection strings', 'Optional: questions over your data via a Fabric Data Agent'],
+      files: ['app/services/chatbot_service.py', 'app/services/data_agent_service.py', 'app/services/fabric_data_agent_client.py']}),
+
+    N('svc_assess', 'svc', 295, 240, 180, 'Assessment', 'objects · readiness · PI columns', 'assessment', {
+      desc: 'Discovers source objects and scores migration readiness for the active path.', files: ['app/services/assessment_service.py', 'app/services/snowflake_assessment_service.py', 'app/services/synapse_assessment_service.py'], links: [['Assessment', '/assessment']]}),
+    N('svc_conv', 'svc', 485, 240, 180, 'Conversion', 'type mapping · SQL → T-SQL', 'transform', {
+      desc: 'Maps data types and converts views / procedures to Snowflake SQL or Fabric T-SQL.', files: ['app/services/conversion_service.py', 'app/services/fabric_sql_conversion_service.py', 'app/services/type_mapping_service.py'], links: [['Conversion', '/conversion']]}),
+    N('svc_jobs', 'svc', 675, 240, 180, 'Jobs & Scheduler', 'table jobs · schedules · retries', 'schedule', {
+      desc: 'Per-table job configuration (load type, incremental column, PK, layer) and timed schedules that trigger runs.', files: ['app/services/fabric_scheduler_service.py', 'app/services/scheduler_service.py', 'app/services/control_store.py'], links: [['Job Configuration', '/job-configuration'], ['Scheduler', '/scheduler']]}),
+    N('svc_mig', 'svc', 295, 300, 180, 'Data Migration', 'runs · live status · abort', 'sync_alt', {
+      desc: 'Runs the pipeline in a background thread: read each table from the source, land Bronze, rebuild Silver, and record every step.',
+      bullets: ['Full or incremental (watermark) loads', 'pandas/Arrow engine, local Spark (JDBC) or native Fabric Spark', 'Live per-table status for the UI'],
+      files: ['app/services/fabric_migration_service.py', 'app/services/data_migration_service.py', 'app/services/fabric_spark_job_service.py'], links: [['Data Migration', '/data-migration']]}),
+    N('svc_val', 'svc', 485, 300, 180, 'Validation', 'row counts · schema match', 'fact_check', {
+      desc: 'Reconciles source and target row counts and schemas after a run.', files: ['app/services/fabric_validation_service.py', 'app/services/validation_service.py'], links: [['Validation', '/validation']]}),
+    N('svc_mon', 'svc', 675, 300, 180, 'Monitoring & FinOps', 'health · reports · cost', 'monitor', {
+      desc: 'Health checks, run inspector, date-filtered reports (Excel / PDF), Fabric capacity and RBAC insights.', files: ['app/services/monitoring_service.py', 'app/services/reports_service.py', 'app/services/fabric_governance_service.py', 'app/services/cost_governance_service.py'], links: [['Monitoring', '/monitoring'], ['Reports', '/reports'], ['FinOps', '/cost-governance']]}),
+    N('svc_model', 'svc', 295, 360, 180, 'Data Modeling', 'Gold · AI star / snowflake design', 'hub', {
+      desc: 'Designs Gold tables from Silver. The AI Design Studio profiles Silver samples, detects keys, and proposes a star or snowflake schema; models deploy to the Gold Warehouse with NOT ENFORCED constraints and data-quality tests.',
+      bullets: ['Runs in-app (no external LLM)', 'Demo models build in a local SQLite sandbox, never in Fabric'],
+      files: ['app/services/fabric_data_modeling_service.py', 'app/services/fabric_data_model_designer.py', 'app/services/fabric_data_modeling_demo.py'], links: [['Data Modeling', '/data-modeling']]}),
+    N('svc_users', 'svc', 485, 360, 180, 'Settings & Users', 'paths · connections · roles', 'manage_accounts', {
+      desc: 'Migration path registry, connection settings per client, Fabric layer mapping, and user management.', files: ['app/services/settings_service.py', 'app/services/migration_path_service.py', 'app/services/client_service.py', 'app/services/user_service.py'], links: [['Settings', '/settings']]}),
+    N('svc_kv', 'svc', 675, 360, 180, 'Secret resolver', 'Key Vault first · never stored', 'key', {
+      desc: 'Fetches passwords and the Fabric service-principal secret from Azure Key Vault when a connection is opened. Config files keep password fields empty.',
+      files: ['app/services/keyvault_service.py', 'app/api/_secrets.py']}),
+
+    N('eng_src', 'engine', 295, 450, 180, 'Source connectors', 'pyodbc · Snowflake · Synapse', 'cable', {
+      desc: 'Open source connections, discover catalogs, and stream table data in batches.', files: ['app/engine/source_connector.py', 'app/engine/snowflake_source_connector.py', 'app/engine/synapse_source_connector.py']}),
+    N('eng_conv', 'engine', 485, 450, 180, 'SQL converters', 'DDL & procedure rewrite', 'code', {
+      desc: 'Rule-based SQL dialect conversion.', files: ['app/engine/sql_converter.py', 'app/engine/fabric_sql_converter.py']}),
+    N('eng_fab', 'engine', 675, 450, 180, 'Fabric connector', 'OneLake Delta · Warehouse ODBC', 'cloud_sync', {
+      desc: 'Writes and reads Delta tables through OneLake (deltalake + PyArrow), lists Lakehouse tables, and runs T-SQL on the Warehouse SQL endpoint.',
+      bullets: ['Authenticates as the Fabric service principal (Entra ID token)', 'Caches table URIs and Arrow tables for fast reads'],
+      files: ['app/engine/fabric_connector.py']}),
+    N('eng_spark', 'engine', 295, 510, 180, 'Spark engine', 'local PySpark (JDBC) · Fabric Spark', 'bolt', {
+      desc: 'Spark execution for large tables: local PySpark over JDBC, or a native Fabric Spark notebook job.', files: ['app/engine/spark_engine.py', 'app/engine/fabric_spark_connector.py', 'app/engine/fabric_spark_notebook.py']}),
+    N('eng_sf', 'engine', 485, 510, 180, 'Snowflake connector', 'write RAW / BRONZE / SILVER', 'ac_unit', {
+      desc: 'Loads data into Snowflake and keeps run metadata in METACONFIGDB.', files: ['app/engine/snowflake_connector.py', 'app/services/metadata_service.py']}),
+    N('store', 'store', 675, 510, 180, 'Local store', '/home/migrations (persistent)', 'folder', {
+      desc: 'Persistent App Service storage shared by both workers: client configs (no passwords), run history cache, data models and test cases, demo sandbox.',
+      bullets: ['Fallback cache when LH_Control is unreachable', 'Never committed to Git (public repo)'],
+      files: ['migrations/<client>.json', 'migrations/fabric_data_models.json', 'migrations/fabric_data_modeling_demo.sqlite']}),
+    N('host', 'app', 295, 584, 560, 'Container runtime', 'uvicorn · 2 workers · system-assigned managed identity · port 8000', 'deployed_code', {
+      desc: 'The Docker image built from this repo, pulled from ACR. Dev web app: Insight-Sync2fab (running). Prod web app: Insight-Sync2fab-prod (stopped until prod is ready).',
+      bullets: ['Managed identity: AcrPull, Key Vault get/list, Fabric workspace Contributor', 'Container logs kept 7 days'], files: ['Dockerfile', '_start_backend.ps1 / _stop_backend.ps1 (local)']}),
+
+    N('fab_bronze', 'fabric', 945, 60, 195, 'Bronze Lakehouse', 'raw Delta + landed files', 'layers', {
+      desc: 'First landing zone. Raw files land under Files/bronze/<source>/<table>/<run_id>/ and are written as Delta tables.'}),
+    N('fab_silver', 'fabric', 1165, 60, 195, 'Silver Lakehouse', 'cleaned · deduplicated · PII hashed', 'filter_alt', {
+      desc: 'Rebuilt from Bronze after each run: de-duplicated on the primary key, PI columns hashed. Source for Gold models.'}),
+    N('fab_control', 'fabric', 945, 170, 195, 'LH_Control', 'jobs · watermarks · run log', 'tune', {
+      desc: 'Control Lakehouse: the durable metadata store for job configuration, watermarks, schedules, run and validation history.',
+      files: ['app/services/control_store.py']}),
+    N('fab_gold', 'fabric', 1165, 170, 195, 'Gold Warehouse', 'facts · dimensions · views', 'workspace_premium', {
+      desc: 'Fabric Warehouse holding the Gold star / snowflake schema, converted views and procedures. PK / UNIQUE / FK are NOT ENFORCED constraints.'}),
+    N('fab_spark', 'fabric', 945, 280, 195, 'Fabric Spark', 'notebook jobs for big tables', 'bolt', {
+      desc: 'Optional native Spark compute in the workspace, used by "Run via Fabric Spark".'}),
+    N('fab_sem', 'fabric', 1165, 280, 195, 'Power BI / semantic model', 'reports on Gold', 'insights', {
+      desc: 'Downstream consumption: semantic models and reports built on the Gold Warehouse (outside this app).'}),
+
+    N('sf_layers', 'snow', 945, 480, 195, 'RAW → BRONZE → SILVER', 'Snowflake databases', 'ac_unit', {
+      desc: 'Destination layers on the SQL → Snowflake path. Settings can deploy the warehouses, roles and schemas.'}),
+    N('sf_meta', 'snow', 1165, 480, 195, 'METACONFIGDB', 'schedules · run metadata', 'table_chart', {
+      desc: 'Snowflake-side control schema (MIGRATION_METADATA) used by the scheduler and migration services on the Snowflake path.'}),
+
+    N('github', 'azure', 40, 720, 190, 'GitHub repository', 'sunilokbits/Insight-Sync2fab · main', 'code', {
+      desc: 'Source code. Secrets, client configs and logs are git-ignored because the repository is public.'}),
+    N('gha', 'azure', 260, 720, 200, 'GitHub Actions CI/CD', 'test → build → deploy dev → smoke test', 'rocket_launch', {
+      desc: 'On every push to main: run pytest, build the image in ACR, deploy to the dev web app, and check /api/health. The prod job is disabled until prod is ready.',
+      files: ['.github/workflows/cicd.yml']}),
+    N('acr', 'azure', 490, 720, 200, 'Azure Container Registry', 'insightsync2fabacr', 'inventory_2', {
+      desc: 'Stores the Docker images, tagged <commit>-<run number>. The web app pulls with its managed identity (AcrPull).'}),
+    N('kv', 'azure', 720, 720, 200, 'Azure Key Vault', 'kv-dbxmigrator-west3', 'key', {
+      desc: 'Holds every password and token: source-*-password, destination-Snowflake-password, destination-Microsoftfabric-password, and more. The app reads them with its managed identity.'}),
+    N('entra', 'azure', 950, 720, 200, 'Microsoft Entra ID', 'managed identity · service principal · OIDC', 'verified_user', {
+      desc: 'Issues tokens: the web app\'s managed identity (ACR, Key Vault), the Fabric service principal (OneLake, Warehouse), and GitHub OIDC federation for CI/CD (no stored deploy secret).'}),
+    N('logs', 'azure', 1180, 720, 180, 'App Service logs', 'container log stream · Kudu', 'receipt_long', {
+      desc: 'Container stdout/stderr (Information level, 7 days). Useful for diagnosing deploys and runs.'}),
+  ];
+
+  // ── Connections ──────────────────────────────────────────────
+  const E = (id, from, to, label, opts = {}) => ({id, from, to, label, ...opts});
+  const EDGES = [
+    E('u-auth', 'users', 'auth', 'HTTPS + signed session cookie'),
+    E('auth-ui', 'auth', 'webui', 'pages allowed for the role'),
+    E('ui-api', 'webui', 'api', 'fetch /api/* (JSON)'),
+    E('auth-api', 'auth', 'api', 'session + role check on every call'),
+    E('ui-chat', 'webui', 'assistant', 'chat widget'),
+    E('api-svc', 'api', 'svc_users', 'routes to services'),
+    E('api-jobs', 'api', 'svc_jobs', 'save jobs / schedules'),
+    E('svc-store', 'svc_users', 'store', 'configs (passwords blank)'),
+    E('assess-src', 'svc_assess', 'eng_src', 'catalog discovery'),
+    E('conv-eng', 'svc_conv', 'eng_conv', 'convert DDL / procs'),
+    E('conv-gold', 'eng_conv', 'fab_gold', 'deploy converted T-SQL'),
+    E('jobs-mig', 'svc_jobs', 'svc_mig', 'trigger run (now / schedule)'),
+    E('jobs-ctl', 'svc_jobs', 'fab_control', 'table jobs & schedules'),
+    E('mig-kv', 'svc_mig', 'svc_kv', 'need credentials'),
+    E('kv-vault', 'svc_kv', 'kv', 'get secret (managed identity)'),
+    E('mig-src', 'svc_mig', 'eng_src', 'read table (full / incremental)'),
+    E('src-sql', 'eng_src', 'sql', 'SELECT … WHERE wm > last'),
+    E('src-mysql', 'eng_src', 'mysql', 'read'),
+    E('src-sf', 'eng_src', 'sfsrc', 'read'),
+    E('src-syn', 'eng_src', 'synapse', 'read'),
+    E('mig-fab', 'svc_mig', 'eng_fab', 'Arrow batches'),
+    E('fab-entra', 'eng_fab', 'entra', 'service-principal token'),
+    E('fab-bronze', 'eng_fab', 'fab_bronze', 'write Delta via OneLake'),
+    E('bronze-silver', 'fab_bronze', 'fab_silver', 'Silver rebuild: dedup + PII hash'),
+    E('fab-ctl', 'eng_fab', 'fab_control', 'run log · watermarks'),
+    E('mig-spark', 'svc_mig', 'eng_spark', 'large tables', {dashed: true}),
+    E('spark-fab', 'eng_spark', 'fab_spark', 'submit notebook job', {dashed: true}),
+    E('fspark-bronze', 'fab_spark', 'fab_bronze', 'Spark writes Bronze', {dashed: true}),
+    E('val-src', 'svc_val', 'eng_src', 'source counts'),
+    E('val-fab', 'svc_val', 'eng_fab', 'target counts & schema'),
+    E('mon-ctl', 'svc_mon', 'fab_control', 'run history & health'),
+    E('model-fab', 'svc_model', 'eng_fab', 'read Silver sample · run T-SQL'),
+    E('fab-silver', 'eng_fab', 'fab_silver', 'list & read Delta'),
+    E('fab-gold', 'eng_fab', 'fab_gold', 'CREATE TABLE/VIEW + constraints'),
+    E('model-store', 'svc_model', 'store', 'models · tests · demo sandbox'),
+    E('gold-sem', 'fab_gold', 'fab_sem', 'semantic models / reports', {dashed: true}),
+    E('mig-sf', 'svc_mig', 'eng_sf', 'Snowflake path load'),
+    E('sf-layers', 'eng_sf', 'sf_layers', 'RAW → BRONZE → SILVER'),
+    E('sf-meta', 'eng_sf', 'sf_meta', 'schedules · run metadata'),
+    E('gh-gha', 'github', 'gha', 'push to main'),
+    E('gha-entra', 'gha', 'entra', 'OIDC federated login'),
+    E('gha-acr', 'gha', 'acr', 'az acr build'),
+    E('acr-host', 'acr', 'host', 'pull image (AcrPull)'),
+    E('gha-host', 'gha', 'host', 'deploy + /api/health check'),
+    E('host-logs', 'host', 'logs', 'container logs'),
+    E('host-entra', 'host', 'entra', 'managed identity token'),
+  ];
+
+  // ── Guided flows ─────────────────────────────────────────────
+  const FLOWS = [
+    {id: 'all', icon: 'apps', name: 'Overview', steps: []},
+    {id: 'request', icon: 'login', name: 'Sign-in & requests', steps: [
+      {e: ['u-auth'], t: 'The user opens the site; the session cookie is signed with APP_SECRET_KEY and lasts 12 hours.'},
+      {e: ['auth-ui'], t: 'Only the pages allowed for the user\'s role (and the active migration path) are rendered.'},
+      {e: ['ui-api', 'auth-api'], t: 'Pages call /api/*; the middleware checks the session and refuses write calls for read-only roles.'},
+      {e: ['api-svc', 'api-jobs'], t: 'Routers validate the request and hand it to the service layer.'},
+      {e: ['svc-store'], t: 'Settings are saved to the local store; password fields stay empty (Key Vault is the source).'},
+    ]},
+    {id: 'migration', icon: 'sync_alt', name: 'Data migration → Fabric', steps: [
+      {e: ['assess-src'], t: 'Assessment discovers the source objects and pre-fills keys and incremental columns.'},
+      {e: ['api-jobs', 'jobs-ctl'], t: 'Job Configuration and schedules are stored in LH_Control.'},
+      {e: ['jobs-mig'], t: 'A run starts from the page or a schedule and executes in a background thread.'},
+      {e: ['mig-kv', 'kv-vault'], t: 'Credentials are fetched from Azure Key Vault with the app\'s managed identity.'},
+      {e: ['mig-src', 'src-sql', 'src-sf', 'src-syn'], t: 'Each table is read from the source — fully, or only rows past the last watermark.'},
+      {e: ['mig-fab', 'fab-entra'], t: 'The Fabric connector gets an Entra ID token for the service principal.'},
+      {e: ['fab-bronze'], t: 'Data lands in the Bronze Lakehouse as Delta through OneLake.'},
+      {e: ['bronze-silver'], t: 'Silver is rebuilt from Bronze: de-duplicated on the key, PI columns hashed.'},
+      {e: ['fab-ctl'], t: 'Run results and new watermarks are written to LH_Control.'},
+      {e: ['val-src', 'val-fab'], t: 'Validation compares source and target row counts and schemas.'},
+      {e: ['mon-ctl'], t: 'Monitoring, Reports and the Dashboard read the run history from LH_Control.'},
+      {e: ['mig-spark', 'spark-fab', 'fspark-bronze'], t: 'Optional: very large tables run on local Spark or a native Fabric Spark job.'},
+    ]},
+    {id: 'modeling', icon: 'hub', name: 'Gold data modeling', steps: [
+      {e: ['model-fab', 'fab-silver'], t: 'The AI Design Studio reads a sample of the chosen Silver tables (read-only).'},
+      {e: [], n: ['svc_model'], t: 'It profiles the data, detects primary and foreign keys, and proposes a star or snowflake schema.'},
+      {e: ['model-store'], t: 'Approved models and their constraint-based tests are saved; demo models build in the local sandbox.'},
+      {e: ['model-fab', 'fab-gold'], t: 'Deploy creates the Gold tables or views with NOT ENFORCED PK / UNIQUE / FK constraints.'},
+      {e: ['fab-gold'], t: 'Data-quality tests (row count, NOT NULL, unique, referential integrity, CHECK) run against the Warehouse.'},
+      {e: ['conv-eng', 'conv-gold'], t: 'Converted views and procedures from the Conversion step can be deployed to the same Warehouse.'},
+      {e: ['gold-sem'], t: 'Power BI semantic models and reports consume the Gold layer.'},
+    ]},
+    {id: 'secrets', icon: 'key', name: 'Secrets & identity', steps: [
+      {e: ['host-entra'], t: 'The web app has a system-assigned managed identity — no credentials in app settings.'},
+      {e: ['mig-kv', 'kv-vault'], t: 'Passwords and the Fabric service-principal secret are read from Key Vault only when needed.'},
+      {e: ['fab-entra'], t: 'The service principal gets a token for OneLake and the Warehouse SQL endpoint.'},
+      {e: ['svc-store'], t: 'Config files keep password fields empty; secret values are never logged or shown.'},
+      {e: ['gha-entra'], t: 'CI/CD signs in to Azure with GitHub OIDC federation, so there is no deploy secret to leak.'},
+    ]},
+    {id: 'cicd', icon: 'rocket_launch', name: 'CI/CD deploy', steps: [
+      {e: ['gh-gha'], t: 'A push to main starts the workflow; the test job runs the pytest suite.'},
+      {e: ['gha-entra'], t: 'The workflow signs in to Azure with OIDC (federated credential for the dev environment).'},
+      {e: ['gha-acr'], t: 'az acr build builds the Docker image in ACR, tagged <commit>-<run number>.'},
+      {e: ['acr-host', 'gha-host'], t: 'The dev web app is pointed at the new image and pulls it with its managed identity.'},
+      {e: ['gha-host'], t: 'A smoke test calls /api/health. The prod promotion job stays disabled until prod is ready.'},
+      {e: ['host-logs'], t: 'Container logs stream to App Service logs for troubleshooting.'},
+    ]},
+    {id: 'snowflake', icon: 'ac_unit', name: 'SQL → Snowflake path', steps: [
+      {e: ['assess-src', 'src-sql', 'src-mysql'], t: 'Assessment reads SQL Server / Azure SQL / MySQL catalogs.'},
+      {e: ['conv-eng'], t: 'Conversion rewrites DDL and procedures to Snowflake SQL.'},
+      {e: ['jobs-mig', 'mig-src'], t: 'Runs read each table from the source.'},
+      {e: ['mig-sf', 'sf-layers'], t: 'Data is loaded into Snowflake RAW → BRONZE → SILVER.'},
+      {e: ['sf-meta'], t: 'Schedules and run metadata are kept in METACONFIGDB.MIGRATION_METADATA.'},
+    ]},
+  ];
+
+  // ── Rendering ────────────────────────────────────────────────
+  const svg = document.getElementById('archSvg');
+  const byId = Object.fromEntries(NODES.map(n => [n.id, n]));
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+  let flow = FLOWS[0], stepIdx = -1, playTimer = null, selected = null;
+
+  function anchor(a, b) {
+    const ac = {x: a.x + a.w / 2, y: a.y + a.h / 2}, bc = {x: b.x + b.w / 2, y: b.y + b.h / 2};
+    const dx = bc.x - ac.x, dy = bc.y - ac.y;
+    if (Math.abs(dx) > Math.abs(dy) * 1.2 || Math.abs(dy) < 30) {
+      const s = Math.sign(dx) || 1;
+      return [{x: ac.x + s * a.w / 2, y: ac.y}, {x: bc.x - s * b.w / 2, y: bc.y}, 'h'];
+    }
+    const s = Math.sign(dy) || 1;
+    return [{x: ac.x, y: ac.y + s * a.h / 2}, {x: bc.x, y: bc.y - s * b.h / 2}, 'v'];
+  }
+  function edgePath(e) {
+    const [p, q, dir] = anchor(byId[e.from], byId[e.to]);
+    const k = dir === 'h' ? Math.max(40, Math.abs(q.x - p.x) / 2) : Math.max(30, Math.abs(q.y - p.y) / 2);
+    const c1 = dir === 'h' ? {x: p.x + Math.sign(q.x - p.x) * k, y: p.y} : {x: p.x, y: p.y + Math.sign(q.y - p.y) * k};
+    const c2 = dir === 'h' ? {x: q.x - Math.sign(q.x - p.x) * k, y: q.y} : {x: q.x, y: q.y - Math.sign(q.y - p.y) * k};
+    return {d: `M${p.x},${p.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${q.x},${q.y}`, mid: {x: (p.x + 3 * c1.x + 3 * c2.x + q.x) / 8, y: (p.y + 3 * c1.y + 3 * c2.y + q.y) / 8}};
+  }
+  function render() {
+    let out = `<defs><marker id="archArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#94A3B8"/></marker>
+      <marker id="archArrowHot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#D30E8C"/></marker></defs>`;
+    GROUPS.forEach(g => {
+      out += `<g class="group-dim"><rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="16" fill="${g.color}" fill-opacity="0.045" stroke="${g.color}" stroke-opacity="0.45" stroke-dasharray="${g.id === 'g-svc' || g.id === 'g-eng' ? '4 4' : '0'}"/>
+        <text x="${g.x + 14}" y="${g.y + 18}" font-size="12" font-weight="700" fill="${g.color}">${esc(g.title)}</text></g>`;
+    });
+    EDGES.forEach(e => {
+      const {d, mid} = edgePath(e);
+      const w = Math.min(230, e.label.length * 6.2 + 16);
+      out += `<g class="edge" id="ae-${e.id}"><path class="line" d="${d}" marker-end="url(#archArrow)" ${e.dashed ? 'stroke-dasharray="5 5"' : ''}/>
+        <g class="lbl"><rect x="${mid.x - w / 2}" y="${mid.y - 10}" width="${w}" height="20" rx="10" fill="#fff" stroke="#F5C6E4"/>
+        <text x="${mid.x}" y="${mid.y + 4}" font-size="10.5" text-anchor="middle" fill="#9D174D">${esc(e.label)}</text></g></g>`;
+    });
+    NODES.forEach(n => {
+      const [c] = KIND[n.kind];
+      out += `<g class="node" id="an-${n.id}" data-id="${n.id}" tabindex="0" role="button" aria-label="${esc(n.title)}">
+        <rect class="box" x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}" rx="10" fill="#fff" stroke="${c}" stroke-width="1.4"/>
+        <rect x="${n.x}" y="${n.y}" width="6" height="${n.h}" rx="3" fill="${c}"/>
+        <text x="${n.x + 16}" y="${n.y + 21}" font-size="12.5" font-weight="700" fill="#0F172A">${esc(n.title)}</text>
+        <text x="${n.x + 16}" y="${n.y + 37}" font-size="10" fill="#64748B">${esc(n.sub)}</text>
+        <title>${esc(n.title)} — ${esc(n.sub)}</title></g>`;
+    });
+    svg.innerHTML = out;
+    svg.querySelectorAll('.node').forEach(g => {
+      g.addEventListener('click', ev => { ev.stopPropagation(); selectNode(g.dataset.id); });
+      g.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); selectNode(g.dataset.id); } });
+      g.addEventListener('mouseenter', () => peek(g.dataset.id, true));
+      g.addEventListener('mouseleave', () => peek(g.dataset.id, false));
+    });
+  }
+  function peek(id, on) {
+    if (stepIdx >= 0 || selected) return;  // keep a flow step or selection visible
+    EDGES.filter(e => e.from === id || e.to === id).forEach(e => document.getElementById('ae-' + e.id).classList.toggle('peek', on));
+  }
+  function clearMarks() {
+    svg.classList.remove('focus');
+    svg.querySelectorAll('.lit,.hot,.peek,.sel').forEach(el => el.classList.remove('lit', 'hot', 'peek', 'sel'));
+    svg.querySelectorAll('.edge path.line').forEach(p => p.setAttribute('marker-end', 'url(#archArrow)'));
+  }
+  function light(edgeIds, nodeIds = []) {
+    clearMarks();
+    svg.classList.add('focus');
+    edgeIds.forEach(id => {
+      const e = EDGES.find(x => x.id === id), el = document.getElementById('ae-' + id);
+      if (!e || !el) return;
+      el.classList.add('hot');
+      el.querySelector('path.line').setAttribute('marker-end', 'url(#archArrowHot)');
+      document.getElementById('an-' + e.from).classList.add('lit');
+      document.getElementById('an-' + e.to).classList.add('lit');
+    });
+    nodeIds.forEach(id => document.getElementById('an-' + id).classList.add('lit', 'sel'));
+  }
+
+  // ── Side panel ───────────────────────────────────────────────
+  const side = document.getElementById('archSide');
+  function showOverview() {
+    side.innerHTML = `<h4>How the pieces fit</h4>
+      <p style="margin:4px 0 8px;">Insight Migration Studio is one FastAPI web app in a Docker container on Azure App Service. It reads from your source systems,
+        lands data in Microsoft Fabric (Bronze → Silver → Gold) or Snowflake, and keeps every password in Azure Key Vault.</p>
+      <div class="sec">Pick a flow</div>
+      ${FLOWS.slice(1).map(f => `<div class="arch-step" onclick="archFlow('${f.id}')"><b><span class="material-icons-outlined" style="font-size:14px">${f.icon}</span></b><span><strong>${esc(f.name)}</strong> · ${f.steps.length} steps</span></div>`).join('')}
+      <div class="sec">Or click a component</div>
+      <p style="margin:4px 0;">Each box shows what it does, where it lives in the code, and which pages use it.</p>`;
+  }
+  function showFlow() {
+    side.innerHTML = `<div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+        <h4>${esc(flow.name)}</h4>
+        <div style="display:flex; gap:4px;">
+          <button class="arch-btn" onclick="archStep(-1)" title="Previous step"><span class="material-icons-outlined">skip_previous</span></button>
+          <button class="arch-btn" id="archPlayBtn" onclick="archPlay()" title="Play"><span class="material-icons-outlined">${playTimer ? 'pause' : 'play_arrow'}</span></button>
+          <button class="arch-btn" onclick="archStep(1)" title="Next step"><span class="material-icons-outlined">skip_next</span></button>
+        </div></div>
+      <div style="margin-top:8px;">${flow.steps.map((s, i) => `<div class="arch-step ${i === stepIdx ? 'on' : ''}" onclick="archGo(${i})"><b>${i + 1}</b><span>${esc(s.t)}</span></div>`).join('')}</div>`;
+  }
+  function showNode(n) {
+    const [c, label] = KIND[n.kind];
+    const conns = EDGES.filter(e => e.from === n.id || e.to === n.id);
+    side.innerHTML = `<span class="kind" style="background:${c}">${label}</span>
+      <h4 style="margin-top:6px;"><span class="material-icons-outlined" style="font-size:18px; vertical-align:-3px; color:${c}">${n.icon}</span> ${esc(n.title)}</h4>
+      <div style="color:#64748B; font-size:0.78rem;">${esc(n.sub)}</div>
+      <p style="margin:8px 0;">${esc(n.desc || '')}</p>
+      ${n.bullets ? `<ul>${n.bullets.map(b => `<li>${esc(b)}</li>`).join('')}</ul>` : ''}
+      ${conns.length ? `<div class="sec">Connections</div><ul>${conns.map(e => `<li>${e.from === n.id ? '→ ' + esc(byId[e.to].title) : '← ' + esc(byId[e.from].title)} <span style="color:#94A3B8">· ${esc(e.label)}</span></li>`).join('')}</ul>` : ''}
+      ${n.files ? `<div class="sec">In the code</div><div class="files">${n.files.map(esc).join('<br>')}</div>` : ''}
+      ${n.links ? `<div class="sec">Open page</div><div class="links">${n.links.map(([t, h]) => `<a href="${h}" class="btn btn-outline" style="padding:3px 10px;">${esc(t)}</a>`).join('')}</div>` : ''}
+      <div style="margin-top:12px;"><a href="#" onclick="archClear();return false;" style="font-size:0.76rem;">← Back to overview</a></div>`;
+  }
+  function selectNode(id) {
+    stopPlay();
+    selected = id; stepIdx = -1;
+    const n = byId[id];
+    light(EDGES.filter(e => e.from === id || e.to === id).map(e => e.id), [id]);
+    showNode(n);
+  }
+
+  // ── Flows & playback ─────────────────────────────────────────
+  function renderFlowChips() {
+    document.getElementById('archFlows').innerHTML = FLOWS.map(f =>
+      `<button class="arch-flow ${f === flow ? 'active' : ''}" onclick="archFlow('${f.id}')"><span class="material-icons-outlined">${f.icon}</span>${esc(f.name)}</button>`).join('');
+  }
+  function stopPlay() { clearInterval(playTimer); playTimer = null; }
+  window.archFlow = id => {
+    stopPlay(); selected = null;
+    flow = FLOWS.find(f => f.id === id) || FLOWS[0];
+    renderFlowChips();
+    if (flow.id === 'all') { stepIdx = -1; clearMarks(); showOverview(); return; }
+    go(0); fresh = true;   // Play from a freshly picked flow starts at step 1
+  };
+  let fresh = false;
+  window.archGo = i => { fresh = false; go(i); };
+  function go(i) {
+    if (!flow.steps.length) return;
+    stepIdx = Math.max(0, Math.min(flow.steps.length - 1, i));
+    const s = flow.steps[stepIdx];
+    light(s.e, s.n || []);
+    showFlow();
+  }
+  window.archStep = d => { stopPlay(); archGo(stepIdx + d); };
+  window.archPlay = () => {
+    if (playTimer) { stopPlay(); showFlow(); return; }
+    const start = (fresh || stepIdx >= flow.steps.length - 1) ? 0 : stepIdx + 1;
+    fresh = false;
+    go(start);
+    playTimer = setInterval(() => {
+      if (stepIdx >= flow.steps.length - 1) { stopPlay(); showFlow(); return; }
+      go(stepIdx + 1);
+    }, 2200);
+    showFlow();
+  };
+  window.archClear = () => { stopPlay(); selected = null; stepIdx = -1; flow = FLOWS[0]; renderFlowChips(); clearMarks(); showOverview(); };
+  window.archFind = q => {
+    q = (q || '').trim().toLowerCase();
+    svg.querySelectorAll('.node').forEach(g => {
+      const n = byId[g.dataset.id];
+      g.classList.toggle('match', !!q && (n.title + ' ' + n.sub + ' ' + (n.desc || '')).toLowerCase().includes(q));
+    });
+    const first = q && NODES.find(n => (n.title + ' ' + n.sub).toLowerCase().includes(q));
+    if (first) selectNode(first.id);
+  };
+
+  // ── Zoom & pan (viewBox) ─────────────────────────────────────
+  const FULL = {x: 0, y: 0, w: 1400, h: 860};
+  let vb = {...FULL};
+  const setVb = () => svg.setAttribute('viewBox', `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+  window.archZoom = (f, cx, cy) => {
+    const nw = Math.max(350, Math.min(2400, vb.w / f)), nh = nw * FULL.h / FULL.w;
+    cx = cx ?? vb.x + vb.w / 2; cy = cy ?? vb.y + vb.h / 2;
+    vb = {x: cx - (cx - vb.x) * nw / vb.w, y: cy - (cy - vb.y) * nh / vb.h, w: nw, h: nh};
+    setVb();
+  };
+  window.archFit = () => { vb = {...FULL}; setVb(); };
+  const canvas = document.getElementById('archCanvas');
+  const toSvg = ev => { const r = svg.getBoundingClientRect(), s = Math.max(vb.w / r.width, vb.h / r.height);
+    return {x: vb.x + (ev.clientX - r.left) * s - (r.width * s - vb.w) / 2, y: vb.y + (ev.clientY - r.top) * s - (r.height * s - vb.h) / 2, s}; };
+  canvas.addEventListener('wheel', ev => {
+    if (!ev.ctrlKey) return;  // plain scrolling keeps scrolling the page
+    ev.preventDefault();
+    const p = toSvg(ev);
+    archZoom(ev.deltaY < 0 ? 1.15 : 1 / 1.15, p.x, p.y);
+  }, {passive: false});
+  let drag = null;
+  canvas.addEventListener('mousedown', ev => { if (ev.target.closest('.node')) return; drag = {x: ev.clientX, y: ev.clientY, vb: {...vb}, s: toSvg(ev).s, moved: false}; canvas.classList.add('dragging'); });
+  window.addEventListener('mousemove', ev => {
+    if (!drag) return;
+    const dx = ev.clientX - drag.x, dy = ev.clientY - drag.y;
+    if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
+    vb = {...drag.vb, x: drag.vb.x - dx * drag.s, y: drag.vb.y - dy * drag.s}; setVb();
+  });
+  window.addEventListener('mouseup', () => {
+    if (drag && !drag.moved && selected) archClear();   // click on empty canvas clears the selection
+    drag = null; canvas.classList.remove('dragging');
+  });
+
+  window.archDownload = () => {
+    const clone = svg.cloneNode(true);
+    clone.setAttribute('viewBox', `0 0 ${FULL.w} ${FULL.h}`);
+    clone.setAttribute('width', FULL.w); clone.setAttribute('height', FULL.h);
+    clone.setAttribute('font-family', 'Segoe UI, Arial, sans-serif');
+    clone.querySelectorAll('.lbl').forEach(l => l.remove());
+    clone.querySelectorAll('[class]').forEach(el => el.removeAttribute('class'));
+    const blob = new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n' + new XMLSerializer().serializeToString(clone)], {type: 'image/svg+xml'});
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'insight-migration-studio-architecture.svg';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+
+  svg.setAttribute('font-family', 'Segoe UI, Arial, sans-serif');
+  render(); renderFlowChips(); showOverview();
+})();
+</script>
+
 <!-- ═══════ Migration Paths + Migration Assistant ═══════ -->
 <div style="display:grid; grid-template-columns:1.3fr 1fr; gap:20px; margin-bottom:28px;">
 
@@ -162,12 +716,6 @@
   </div>
 </div>
 
-<!-- ═══════ Quick-Start Guide ═══════ -->
-<div class="card" style="background:linear-gradient(135deg,#FCEEF6 0%,#F0F7FF 100%); border-left:4px solid #D30E8C; margin-bottom:22px;">
-  <div style="display:flex; gap:16px; align-items:flex-start;">
-    <span class="material-icons-outlined" style="font-size:36px; color:#D30E8C;">rocket_launch</span>
-    <div>
-      <h3 style="margin:0 0 6px 0; font-size:1.05rem;">Quick-Start Workflow</h3>
 <!-- ═══════ Quick-Start Guide ═══════ -->
 <div class="card" style="background:linear-gradient(135deg,#FCEEF6 0%,#F0F7FF 100%); border-left:4px solid #D30E8C; margin-bottom:22px;">
   <div style="display:flex; gap:16px; align-items:flex-start;">
