@@ -3,7 +3,7 @@
 # created in the target workspace on the first `rayfin up`.
 id: sync2fab-launcher
 name: Sync2Fab Migration Studio
-version: 1.0.1
+version: 1.0.2
 services:
   staticHosting:
     enabled: true
