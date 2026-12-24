@@ -85,6 +85,21 @@ The root `Dockerfile` builds the app (port 8000). On App Service set
 `MIGRATION_STORE_DIR=/home/migrations` so client configs persist across restarts.
 Secrets are read from Azure Key Vault (`KEYVAULT_URL`) using the app's managed identity.
 
+### What each environment needs
+
+No client secrets are stored in GitHub or in App Service settings.
+
+| Where | Setting / secret | Source |
+|---|---|---|
+| GitHub Actions → Azure | `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID` | IDs in `.github/workflows/cicd.yml`; sign-in is OIDC (federated credential), so **no `AZURE_CLIENT_SECRET`** |
+| App Service settings | `APP_SECRET_KEY`, `ADMIN_EMAIL`, `ADMIN_DISPLAY_NAME`, `ADMIN_PASSWORD_HASH`, `WEBSITES_PORT`, `WEBSITES_ENABLE_APP_SERVICE_STORAGE`, `MIGRATION_STORE_DIR` | set on the web app (`deploy/set_azure_admin.ps1` for the admin login) |
+| Key Vault (read by the web app's managed identity) | `source-Azuresql-password`, `source-Sqlserver-password`, `source-Azuresynapse-password`, `source-Snowflake-password`, `destination-Microsoftfabric-password`, `destination-Snowflake-password` | Key Vault named in the client config (Settings page) |
+| Client config (`/home/migrations/*.json`) | connection details, Fabric workspace and service-principal client ID | Settings page |
+
+**On hold – in-app "Sign in with Microsoft":** needs an app registration. When it's ready, set
+`AZURE_AD_CLIENT_ID`, `AZURE_AD_TENANT_ID` and `AZURE_AD_CLIENT_SECRET` (store the secret as a Key Vault
+reference) on the web app; the button appears on the login page only once these are set.
+
 ## Project Structure
 ```
 SqltoSnowflakeMigStudio/
