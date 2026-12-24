@@ -5,6 +5,8 @@
 #                            SAME image to prod once a reviewer approves the
 #                            "prod" environment (Settings > Environments > prod >
 #                            Required reviewers).
+#                            In parallel, deploy the Fabric App launcher (fabric-app/)
+#                            to Microsoft Fabric with the Rayfin CLI.
 #
 # Azure sign-in uses OpenID Connect (federated credentials on the
 # "Insight-Sync2fab-GitHub-CICD" app registration) - no passwords or secrets are stored.
@@ -130,6 +132,76 @@ jobs:
             echo "- Image: \`$ACR_NAME.azurecr.io/$IMAGE_NAME:${{ steps.tag.outputs.tag }}\`"
             echo "- Commit: \`${GITHUB_SHA::7}\`"
             echo "- Site: $SITE_URL"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Microsoft Fabric App (Rayfin): the Sync2Fab launcher in fabric-app/.
+  # Runs in PARALLEL with deploy-dev (both only need `test`) and touches
+  # nothing on Azure — it never signs in to Azure and never changes the web apps.
+  # Needs two secrets on the "fabric-app" GitHub environment:
+  #   FABRIC_APP_CLIENT_ID / FABRIC_APP_CLIENT_SECRET (service principal with
+  #   Contributor on the workspace). Without them the job builds and skips deploy.
+  deploy-fabric-app:
+    name: Deploy Fabric App (Rayfin)
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: fabric-app
+    env:
+      FABRIC_WORKSPACE_ID: 533e7c1a-d377-4b40-9d26-b6957653045c   # [Dev] MS Fabric Offshore Development
+      RAYFIN_CLI_VERSION: 2.1.0
+      CLIENT_ID: ${{ secrets.FABRIC_APP_CLIENT_ID }}
+      CLIENT_SECRET: ${{ secrets.FABRIC_APP_CLIENT_SECRET }}
+    defaults:
+      run:
+        working-directory: fabric-app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check deploy credentials
+        id: creds
+        run: |
+          if [[ -n "$CLIENT_ID" && -n "$CLIENT_SECRET" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::FABRIC_APP_CLIENT_ID / FABRIC_APP_CLIENT_SECRET are not set on the fabric-app environment - building only, not deploying."
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install and build
+        env:
+          VITE_BUILD_ID: ${{ github.sha }}
+        run: |
+          npm install --no-audit --no-fund
+          VITE_BUILD_ID="${VITE_BUILD_ID::7}" npm run build
+          ls -la dist
+
+      - name: Install Rayfin CLI
+        if: steps.creds.outputs.ready == 'true'
+        run: npm install -g "@microsoft/rayfin-cli@$RAYFIN_CLI_VERSION" --no-audit --no-fund
+
+      - name: Sign in (service principal)
+        if: steps.creds.outputs.ready == 'true'
+        run: rayfin login --service-principal -t "$AZURE_TENANT_ID" -u "$CLIENT_ID" -p "$CLIENT_SECRET"
+
+      - name: Deploy to Fabric (rayfin up)
+        if: steps.creds.outputs.ready == 'true'
+        # No --force: never allow destructive changes from CI.
+        run: rayfin up --workspace-id "$FABRIC_WORKSPACE_ID" --yes --verbose
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Fabric App (Rayfin)"
+            echo "- Workspace: \`$FABRIC_WORKSPACE_ID\`"
+            echo "- Deployed: ${{ steps.creds.outputs.ready }}"
+            echo "- Commit: \`${GITHUB_SHA::7}\`"
           } >> "$GITHUB_STEP_SUMMARY"
 
   deploy-prod:

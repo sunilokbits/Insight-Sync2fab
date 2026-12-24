@@ -1,0 +1,8 @@
+node_modules/
+dist/
+# Written by the Rayfin CLI on deploy; keep out of source control.
+rayfin/.env
+rayfin/.env.*
+!rayfin/.env.example
+rayfin/.deployments.json
+.env.fabric-*
