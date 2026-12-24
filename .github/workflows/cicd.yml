@@ -135,7 +135,9 @@ jobs:
   deploy-prod:
     name: Promote to prod
     needs: deploy-dev
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    # PROD DISABLED: prod isn't ready yet. To turn it back on, replace `false &&`
+    # below with nothing (and make sure Required reviewers is set on "prod").
+    if: false && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment:
