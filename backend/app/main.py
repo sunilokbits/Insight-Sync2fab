@@ -436,13 +436,68 @@ def _is_logged_in(request: Request) -> bool:
     return _get_session(request) is not None
 
 
+def _is_https(request: Request) -> bool:
+    return request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
+
+
+def _write_session_cookie(response: Response, request: Request, value: str, max_age: int) -> None:
+    """Over HTTPS the session cookie is SameSite=None + Partitioned so the app
+    keeps its sign-in when embedded in the Fabric App (a cross-site frame).
+    Partitioned (CHIPS) keeps the framed copy separate from the top-level one.
+    Cross-site request forgery is blocked by _block_cross_site_writes instead.
+    Plain-HTTP local runs keep SameSite=Lax.
+
+    Written by hand: Starlette only emits `Partitioned` on Python 3.14+.
+    The value is itsdangerous URL-safe text, so it needs no quoting."""
+    if _is_https(request):
+        response.headers.append(
+            "set-cookie",
+            f"{SESSION_COOKIE}={value}; Max-Age={max_age}; Path=/; Secure; HttpOnly; SameSite=None; Partitioned")
+    else:
+        response.set_cookie(SESSION_COOKIE, value, max_age=max_age, httponly=True, samesite="lax")
+
+
 def _set_session_cookie(response: Response, request: Request, session_data: dict) -> None:
-    """Write the signed session cookie (Secure when served over HTTPS)."""
-    https = request.headers.get("x-forwarded-proto", request.url.scheme) == "https"
-    response.set_cookie(
-        SESSION_COOKIE, _session_signer.dumps(session_data),
-        max_age=SESSION_MAX_AGE_SECONDS, httponly=True, samesite="lax", secure=https,
-    )
+    """Write the signed session cookie."""
+    _write_session_cookie(response, request, _session_signer.dumps(session_data), SESSION_MAX_AGE_SECONDS)
+
+
+# ── Embedding in the Fabric App ──────────────────────────
+# Only these sites may show the app in a frame (CSP frame-ancestors). Override
+# with FRAME_ANCESTORS (space-separated CSP sources). The Fabric portal hosts
+# are included because Fabric may render the Fabric App inside its portal.
+_DEFAULT_FRAME_ANCESTORS = (
+    "'self' https://wide-dawn-6bf9e7cae1-westus.webapp.fabricapps.net "
+    "https://app.fabric.microsoft.com https://*.fabric.microsoft.com "
+    "https://app.powerbi.com https://*.powerbi.com"
+)
+_FRAME_ANCESTORS = " ".join((os.getenv("FRAME_ANCESTORS") or _DEFAULT_FRAME_ANCESTORS).split())
+_UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def _own_origin(request: Request) -> str:
+    scheme = request.headers.get("x-forwarded-proto", request.url.scheme)
+    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
+    return f"{scheme}://{host}".lower()
+
+
+@app.middleware("http")
+async def _block_cross_site_writes(request: Request, call_next):
+    """Reject state-changing requests sent by another website (CSRF).
+
+    Browsers attach an Origin header to cross-site writes, so a write whose
+    Origin is not this app (or a configured CORS origin) is refused. Requests
+    without Origin (scripts, health probes, tests) carry no browser cookies
+    from another site and are allowed."""
+    if request.method in _UNSAFE_METHODS:
+        origin = (request.headers.get("origin") or "").rstrip("/").lower()
+        if origin and origin != _own_origin(request) and origin not in {o.lower() for o in _cors_origins}:
+            logging.getLogger(__name__).warning(
+                "Blocked cross-site %s %s from origin %s", request.method, request.url.path, origin)
+            return JSONResponse({"detail": "Cross-site request blocked."}, status_code=403)
+    response = await call_next(request)
+    response.headers["Content-Security-Policy"] = f"frame-ancestors {_FRAME_ANCESTORS}"
+    return response
 
 
 # ── API authentication ───────────────────────────────────
@@ -497,9 +552,13 @@ async def login_submit(request: Request, email: str = Form(...), password: str =
 
 
 @app.post("/logout")
-async def logout():
+async def logout(request: Request):
     response = RedirectResponse("/login", status_code=302)
-    response.delete_cookie(SESSION_COOKIE)
+    # A partitioned cookie is only removed by repeating its attributes; also
+    # clear any older Lax cookie from before embedding was enabled.
+    _write_session_cookie(response, request, "", 0)
+    if _is_https(request):
+        response.headers.append("set-cookie", f"{SESSION_COOKIE}=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax")
     return response
 
 
