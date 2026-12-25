@@ -141,10 +141,11 @@ class FabricGovernanceService:
                            source_type: Optional[str] = None, include_all: bool = False) -> dict:
         """Tables the estimator can start from, with the best size we know.
 
-        Priority for size: live source catalog (selected source) > Assessment >
-        last full run. Job Configuration supplies the table list and load type.
-        With ``include_all`` every table in the source is listed, not only the
-        configured ones."""
+        When the selected source can be read, the list is exactly that source's
+        tables with live rows and size; Job Configuration / Assessment only set
+        the load type and which tables start ticked. If the source can't be read,
+        it falls back to Assessment / Job Configuration / last full run.
+        ``include_all`` is accepted for compatibility and no longer changes the list."""
         from app.services import assessment_service, snowflake_assessment_service, synapse_assessment_service  # noqa: PLC0415
         from app.services import source_size_service  # noqa: PLC0415
 
@@ -213,43 +214,50 @@ class FabricGovernanceService:
                 stats = source_size_service.table_stats(conn)
                 live.update(ok=True, method=stats["method"], elapsed_sec=stats["elapsed_sec"],
                             source_tables=len(stats["tables"]))
-                configured = set(tables)
-                add_all = include_all or not configured
-                # Fallback when the configured schema differs from the source's
-                # (e.g. renamed on the way in): match on a table name that is unique on both sides.
+                # The list is the selected source's own tables, with live rows and size.
+                # Job Configuration / Assessment only decide the load type and which
+                # tables start ticked; configured tables the source doesn't have are dropped.
+                configured = dict(tables)
+
                 def _uniq(names):
                     seen: dict[str, list] = {}
                     for n in names:
                         seen.setdefault(n.rsplit(".", 1)[-1], []).append(n)
                     return {k: v[0] for k, v in seen.items() if len(v) == 1}
                 src_keys = {f"{t['schema']}.{t['table']}".lower() for t in stats["tables"]}
+                # Fallback when the configured schema differs from the source's
+                # (e.g. renamed on the way in): match on a table name that is unique on both sides.
                 cfg_by_name = _uniq(k for k in configured if k not in src_keys)
                 src_by_name = _uniq(src_keys)
+                live_tables: dict[str, dict] = {}
+                used_cfg: set[str] = set()
                 for t in stats["tables"]:
                     name = f"{t['schema']}.{t['table']}"
                     key = name.lower()
-                    row = tables.get(key)
-                    if row is None and src_by_name.get(t["table"].lower()) == key and t["table"].lower() in cfg_by_name:
-                        row = tables[cfg_by_name[t["table"].lower()]]
-                    if row is None:
-                        if not add_all:
-                            continue
-                        row = tables[key] = {"name": name, "rows": 0, "size_gb": 0.0, "load_type": "full",
-                                             "has_pk": True, "size_source": "unknown"}
-                        live["added"] += 1
-                    else:
+                    cfg_key = key if key in configured else None
+                    if cfg_key is None and src_by_name.get(t["table"].lower()) == key:
+                        cfg_key = cfg_by_name.get(t["table"].lower())
+                    base = configured.get(cfg_key) if cfg_key else None
+                    if base:
+                        used_cfg.add(cfg_key)
                         live["matched"] += 1
-                    row.update(rows=t["rows"], size_gb=t["size_gb"], size_source="source (live)")
-                live["missing"] = sorted(tables[k]["name"] for k in configured
-                                         if tables[k]["size_source"] != "source (live)")
+                    live_tables[key] = {"name": name, "rows": t["rows"], "size_gb": t["size_gb"],
+                                        "load_type": (base or {}).get("load_type", "full"),
+                                        "has_pk": (base or {}).get("has_pk", True),
+                                        "size_source": "source (live)", "configured": bool(base)}
+                live["added"] = len(live_tables) - live["matched"]
+                live["missing"] = sorted(configured[k]["name"] for k in configured if k not in used_cfg)
+                # Start with the configured tables ticked; with none configured, tick everything.
+                for row in live_tables.values():
+                    row["selected"] = row["configured"] or not live["matched"]
+                tables = live_tables
                 label = src_info["label"]
+                notes.append(f"{len(live_tables)} table(s) in {label}, rows and size read live in "
+                             f"{stats['elapsed_sec']}s ({stats['method']}).")
                 if live["matched"]:
-                    notes.append(f"Rows and size for {live['matched']} table(s) read live from {label} "
-                                 f"in {stats['elapsed_sec']}s ({stats['method']}).")
-                if live["added"]:
-                    notes.append(f"{live['added']} table(s) listed from {label}.")
+                    notes.append(f"{live['matched']} of them are in Job Configuration and start ticked.")
                 if live["missing"]:
-                    notes.append(f"{len(live['missing'])} configured table(s) were not found in {label}: "
+                    notes.append(f"{len(live['missing'])} configured table(s) are not in this source and are left out: "
                                  + ", ".join(live["missing"][:5]) + ("…" if len(live["missing"]) > 5 else ""))
             except Exception as exc:  # noqa: BLE001
                 logger.info("Estimator: live size lookup failed for %s: %s", src_info["source_id"], exc)

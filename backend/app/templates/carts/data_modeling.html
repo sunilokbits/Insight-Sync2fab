@@ -146,7 +146,9 @@
     <div class="card">
       <h3 style="margin:0 0 6px;"><span class="ds-step">2</span> Recommendation</h3>
       <div id="dsStyleBox"></div>
+      <div id="dsPatterns"></div>
       <ul id="dsReasons" class="ds-list"></ul>
+      <div id="dsSuggestions"></div>
       <div id="dsWarnings"></div>
       <details style="margin-top:8px;"><summary class="ds-summary">Table profiles and detected keys</summary>
         <div id="dsProfiles" style="overflow:auto; margin-top:8px;"></div></details>
@@ -156,13 +158,22 @@
 
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-        <h3 style="margin:0;"><span class="ds-step">3</span> Review the ER diagram</h3>
-        <div class="dm-legend">
-          <span><i style="background:#4F93D9"></i>Dimension</span><span><i style="background:#9B59B6"></i>Fact</span>
-          <span><i style="background:#1ABC9C"></i>Aggregate</span><span>🔑 PK · 🔗 FK · ◆ UNIQUE · ✓ CHECK</span>
-        </div>
+        <h3 style="margin:0;"><span class="ds-step">3</span> Review and edit the ER diagram</h3>
+        <label class="er-namebox">Model name
+          <input type="text" id="dsModelName" placeholder="e.g. Sales Analytics (Star schema)" onchange="if (dsDesign) { dsDesign.model_name = this.value.trim(); dsRedrawEr(); }"></label>
       </div>
-      <div id="dsErSvg" style="overflow:auto; margin-top:10px; border:1px solid #EDF2F7; border-radius:10px; background:#FBFCFE;"></div>
+      <p class="dm-sub" style="margin:4px 0 0;">Click a table, column or relationship line to edit it; drag tables to arrange them.
+        Edits update the model editor below and the T-SQL script.</p>
+      <div id="dsErSvg" class="er-host"></div>
+      <details class="er-script" open>
+        <summary class="ds-summary">T-SQL script for this design <span class="dm-hint">(updates as you edit)</span></summary>
+        <div style="display:flex; gap:8px; margin:8px 0 6px; flex-wrap:wrap;">
+          <button class="btn btn-outline dm-mini" onclick="dsCopyScript()"><span class="material-icons-outlined" style="font-size:14px">content_copy</span> Copy</button>
+          <button class="btn btn-outline dm-mini" onclick="dsDownload('sql')"><span class="material-icons-outlined" style="font-size:14px">download</span> Download .sql</button>
+          <span id="dsScriptStatus" class="dm-sub" style="margin:0;"></span>
+        </div>
+        <pre id="dsScript" class="dm-pre" style="max-height:420px; overflow:auto;"></pre>
+      </details>
     </div>
 
     <div class="card">
@@ -219,13 +230,9 @@
   <div class="card">
     <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
       <h3 style="margin:0;">Entity-Relationship Diagram</h3>
-      <div class="dm-legend">
-        <span><i style="background:#4F93D9"></i>Dimension</span><span><i style="background:#9B59B6"></i>Fact</span>
-        <span><i style="background:#1ABC9C"></i>Aggregate</span><span><i style="background:#E67E22"></i>View</span>
-        <span><b style="border-top:2px solid #D30E8C"></b>Foreign key</span><span><b style="border-top:2px dashed #94A3B8"></b>Join</span>
-      </div>
+      <span class="dm-sub" style="margin:0;">Drag tables to arrange them; click one to see its columns and links.</span>
     </div>
-    <div id="dmErSvg" style="overflow:auto; margin-top:10px; border:1px solid #EDF2F7; border-radius:10px; background:#FBFCFE;"></div>
+    <div id="dmErSvg" class="er-host"></div>
     <h4 style="font-size:0.85rem; margin-top:14px;">All relationships</h4>
     <div id="dmEr" style="overflow:auto;"><span style="color:#94A3B8;">No relationships defined yet.</span></div>
   </div>
@@ -381,6 +388,42 @@
   .tc-b-fail { background:#FEE2E2; color:#991B1B; }
   .tc-b-error { background:#FEF3C7; color:#92400E; }
   .tc-b-not_run { background:#E2E8F0; color:#4A5568; }
+  /* ER diagram */
+  .er-host { margin-top:10px; border:1px solid #E2E8F0; border-radius:12px; background:#fff; overflow:hidden; }
+  .er-bar { display:flex; gap:6px; align-items:center; flex-wrap:wrap; padding:8px 10px; border-bottom:1px solid #EEF2F7; background:#F8FAFC; }
+  .er-bar .er-title { font-weight:700; color:#1E293B; font-size:0.9rem; margin-right:6px; }
+  .er-bar .er-pill { font-size:0.68rem; font-weight:700; text-transform:uppercase; letter-spacing:.03em; padding:2px 9px; border-radius:10px; background:#EDE9FE; color:#5B21B6; }
+  .er-bar .er-sp { flex:1; }
+  .er-bar button { font-size:0.74rem; padding:3px 9px; border:1px solid #CBD5E1; background:#fff; border-radius:6px; cursor:pointer; color:#334155; display:inline-flex; align-items:center; gap:3px; }
+  .er-bar button:hover { border-color:#D30E8C; color:#D30E8C; }
+  .er-bar button.on { background:#FDF2F8; border-color:#D30E8C; color:#9D174D; }
+  .er-legend { display:flex; gap:12px; flex-wrap:wrap; align-items:center; padding:6px 12px; font-size:0.72rem; color:#475569; border-bottom:1px solid #EEF2F7; }
+  .er-legend i { display:inline-block; width:11px; height:11px; border-radius:3px; margin-right:4px; vertical-align:-1px; }
+  .er-legend svg { vertical-align:middle; margin-right:3px; }
+  .er-body { position:relative; min-height:240px; }
+  .er-canvas { flex:1; overflow:auto; background-color:#FBFCFE; background-image:radial-gradient(#E2E8F0 1px, transparent 1px); background-size:18px 18px; }
+  .er-canvas svg { display:block; user-select:none; }
+  .er-canvas.fit svg { margin:0 auto; }
+  .er-side { display:none; position:absolute; top:10px; right:10px; bottom:10px; width:330px; max-width:calc(100% - 20px); border:1px solid #E2E8F0; border-radius:10px; box-shadow:0 10px 30px rgba(15,23,42,.14); padding:10px 12px; font-size:0.8rem; overflow:auto; background:#fff; z-index:2; }
+  .er-side .er-x { position:absolute; top:6px; right:8px; border:none; background:none; font-size:16px; color:#94A3B8; cursor:pointer; }
+  .er-side.open { display:block; }
+  .er-side h4 { margin:0 0 6px; font-size:0.88rem; }
+  .er-side .row { display:flex; gap:4px; align-items:center; margin:3px 0; }
+  .er-side input[type=text], .er-side select { font-size:0.76rem; padding:3px 5px; border:1px solid #E2E8F0; border-radius:5px; min-width:0; }
+  .er-side .cols { border-top:1px solid #F1F5F9; margin-top:6px; padding-top:4px; }
+  .er-side .cols .row.sel { background:#FDF2F8; border-radius:5px; }
+  .er-side .muted { color:#94A3B8; font-size:0.74rem; }
+  .er-namebox { display:flex; align-items:center; gap:6px; font-size:0.8rem; color:#475569; }
+  .er-namebox input { min-width:320px; padding:5px 9px; border:1px solid #E2E8F0; border-radius:6px; font-weight:600; color:#1E293B; }
+  .er-script { margin-top:10px; }
+  .ds-pat { display:flex; gap:8px; flex-wrap:wrap; margin:10px 0 4px; }
+  .ds-pat > div { border:1px solid #E2E8F0; border-radius:10px; padding:7px 11px; font-size:0.78rem; color:#64748B; background:#fff; }
+  .ds-pat > div.on { border-color:#7C3AED; background:#F5F3FF; color:#4C1D95; box-shadow:0 0 0 2px #EDE9FE; }
+  .ds-pat b { display:block; font-size:0.84rem; color:inherit; }
+  .ds-sugg { margin:6px 0; display:grid; gap:4px; }
+  .ds-sugg div { font-size:0.78rem; padding:6px 10px; border-radius:8px; border:1px solid #E2E8F0; background:#F8FAFC; }
+  .ds-sugg .added_key { border-color:#FCD34D; background:#FFFBEB; color:#78350F; }
+  .ds-sugg .isolated { border-color:#FCA5A5; background:#FEF2F2; color:#7F1D1D; }
 </style>
 
 <script>
@@ -672,66 +715,356 @@ async function dmLoadEr() {
       '</tbody></table>' : '<span style="color:#94A3B8;">No relationships defined yet.</span>';
   } catch (e) { document.getElementById('dmErSvg').innerHTML = '<div style="padding:16px;">' + dmMsg('err', e.message) + '</div>'; }
 }
-function dmDrawEr(d, hostId) {
-  const host = document.getElementById(hostId || 'dmErSvg');
-  const tables = d.tables || [];
-  if (!tables.length) { host.innerHTML = '<div style="padding:24px; color:#94A3B8;">No models yet — load the demo or use the AI Design Studio.</div>'; return; }
-  const colors = {dimension:'#4F93D9', fact:'#9B59B6', aggregate:'#1ABC9C', view:'#E67E22', materialized_view:'#E67E22'};
-  const rels = d.relationships || [];
-  const byId = Object.fromEntries(tables.map(t => [t.id, t]));
-  // Snowflake sub-dimensions (referenced only by other dimensions) get their own outer lane.
-  const isSub = t => {
-    if (t.type !== 'dimension') return false;
-    const from = rels.filter(r => r.kind === 'fk' && r.to_id === t.id).map(r => byId[r.from_id]).filter(Boolean);
-    return from.length > 0 && from.every(x => x.type === 'dimension');
-  };
-  const hasSub = tables.some(isSub);
-  const laneOf = t => {
-    const base = {dimension:0, fact:1, aggregate:2, view:2, materialized_view:2}[t.type] ?? 1;
-    return hasSub ? (isSub(t) ? 0 : base + 1) : base;
-  };
-  const W = 250, HEAD = 30, ROW = 18, GAP = 26;
-  const nLanes = hasSub ? 4 : 3, LANE_X = Array.from({length: nLanes}, (_, i) => 30 + i * 340);
-  const laneY = Array(nLanes).fill(24), pos = {};
-  [...tables].sort((a,b) => laneOf(a) - laneOf(b)).forEach(t => {
-    const lane = laneOf(t), h = HEAD + Math.max(1, t.columns.length) * ROW + 8;
-    pos[t.id] = {x: LANE_X[lane], y: laneY[lane], h, t};
-    laneY[lane] += h + GAP;
-  });
-  // Center the fact lane vertically against the dimensions.
-  const height = Math.max(...laneY) + 10;
-  const factLane = hasSub ? 2 : 1;
-  const offset = Math.max(0, (height - laneY[factLane]) / 2);
-  Object.values(pos).filter(p => laneOf(p.t) === factLane).forEach(p => p.y += offset);
-  const colY = (p, name) => { const i = p.t.columns.findIndex(c => c.name === name); return p.y + HEAD + (i < 0 ? 0 : i) * ROW + ROW / 2 + 2; };
-  let edges = '';
-  (d.relationships || []).forEach(r => {
-    const a = pos[r.from_id], b = pos[r.to_id];
-    if (!a || !b || a === b) return;
-    const ay = colY(a, r.from_column), by = colY(b, r.to_column);
-    const aRight = a.x < b.x, ax = aRight ? a.x + W : a.x, bx = aRight ? b.x : b.x + W;
-    const mid = (ax + bx) / 2;
-    const fk = r.kind === 'fk';
-    edges += `<path d="M${ax},${ay} C${mid},${ay} ${mid},${by} ${bx},${by}" fill="none" stroke="${fk ? '#D30E8C' : '#94A3B8'}" stroke-width="${fk ? 1.8 : 1.4}" ${fk ? '' : 'stroke-dasharray="5 4"'} opacity="0.85"><title>${dmEsc(r.from_table + '.' + r.from_column + ' → ' + r.to_table + '.' + r.to_column)}</title></path>
-      <circle cx="${bx}" cy="${by}" r="3.5" fill="${fk ? '#D30E8C' : '#94A3B8'}"/>`;
-  });
-  let boxes = '';
-  Object.values(pos).forEach(p => {
-    const t = p.t, c = colors[t.type] || '#64748B';
-    boxes += `<g><rect x="${p.x}" y="${p.y}" width="${W}" height="${p.h}" rx="10" fill="#fff" stroke="${c}" stroke-width="1.5"/>
-      <path d="M${p.x},${p.y + 10} a10,10 0 0 1 10,-10 h${W - 20} a10,10 0 0 1 10,10 v${HEAD - 10} h-${W} z" fill="${c}"/>
-      <text x="${p.x + 10}" y="${p.y + 20}" fill="#fff" font-size="12.5" font-weight="700">${dmEsc(t.name)}</text>
-      <text x="${p.x + W - 10}" y="${p.y + 20}" fill="#fff" font-size="10" text-anchor="end" opacity="0.9">${dmEsc(t.type.replace('_',' '))}${t.deployed ? ' ✓' : ''}</text>`;
-    t.columns.forEach((col, i) => {
-      const y = p.y + HEAD + i * ROW + 14;
-      const key = col.pk ? '🔑 ' : col.fk ? '🔗 ' : col.agg ? 'Σ ' : '';
-      const marks = (col.unique && !col.pk ? ' ◆' : '') + (col.check ? ' ✓' : '');
-      boxes += `<text x="${p.x + 10}" y="${y}" font-size="11" fill="#1E293B" font-weight="${col.pk ? 700 : 400}">${key}${dmEsc(col.name)}${marks}</text>
-        <text x="${p.x + W - 10}" y="${y}" font-size="10" fill="#94A3B8" text-anchor="end">${dmEsc(col.agg ? col.agg : col.type)}</text>`;
+function dmDrawEr(d, hostId) { erDraw(d, hostId || 'dmErSvg', {title: 'Gold models'}); }
+
+/* ── ER diagram renderer (ER tab + AI Design Studio) ──
+   Star / galaxy layout: facts in the centre, dimensions on both sides next to the facts
+   that use them, lookups (snowflake) on the outside. Crow's-foot ends, cardinality labels,
+   drag to arrange, click to inspect / edit, export SVG / PNG. */
+const ER_COLOR = {fact:'#7C3AED', dimension:'#2563EB', date:'#0E7490', added:'#B45309', aggregate:'#059669', view:'#EA580C', materialized_view:'#EA580C'};
+const ER_KIND = {fact:'FACT', dimension:'DIMENSION', date:'DATE DIM', added:'ADDED KEY', aggregate:'AGGREGATE', view:'VIEW', materialized_view:'MAT. VIEW'};
+const ER_CARD = {'many-to-one':['N','1'], 'one-to-one':['1','1'], 'many-to-many':['N','M'], 'one-to-many':['1','N']};
+const ER_HEAD = 34, ER_ROW = 19, ER_PAD = 6, ER_MAXROWS = 9, ER_M = 28, ER_GX = 78, ER_GY = 24;
+const ER = {};
+
+const erKind = t => t.type === 'dimension' ? (t.is_date ? 'date' : t.added ? 'added' : 'dimension') : t.type;
+const erColor = t => ER_COLOR[erKind(t)] || '#475569';
+const erX = s => dmEsc(s);
+
+function erRows(st, t) {
+  const cols = t.columns || [];
+  if (st.all || st.expanded.has(t.id) || cols.length <= ER_MAXROWS + 1) return {rows: cols, more: 0};
+  const keep = new Set(cols.filter(c => c.pk || c.fk));
+  cols.filter(c => !keep.has(c)).slice(0, Math.max(0, ER_MAXROWS - keep.size)).forEach(c => keep.add(c));
+  const rows = cols.filter(c => keep.has(c));
+  return {rows, more: cols.length - rows.length};
+}
+function erSize(st, t) {
+  const {rows, more} = erRows(st, t);
+  const longest = Math.max(t.name.length * 7.6 + 96, ...rows.map(c => c.name.length * 6.5 + String(c.agg || c.type || '').length * 5.7 + 78));
+  const w = Math.round(Math.min(360, Math.max(220, longest)));
+  return {w, h: ER_HEAD + ER_PAD * 2 + Math.max(1, rows.length + (more ? 1 : 0)) * ER_ROW, rows, more};
+}
+
+function erLayout(st) {
+  const tables = st.d.tables || [], byId = Object.fromEntries(tables.map(t => [t.id, t]));
+  const links = (st.d.relationships || []).filter(r => byId[r.from_id] && byId[r.to_id] && r.from_id !== r.to_id);
+  const size = Object.fromEntries(tables.map(t => [t.id, erSize(st, t)]));
+  const users = id => links.filter(r => r.to_id === id).map(r => byId[r.from_id]);
+  const pos = {}, cy = {};
+  const facts = tables.filter(t => t.type === 'fact');
+  if (!facts.length) {   // no fact: tidy grid
+    const n = tables.length, perRow = Math.max(1, Math.ceil(Math.sqrt(n * 1.6)));
+    let y = ER_M;
+    for (let i = 0; i < n; i += perRow) {
+      const row = tables.slice(i, i + perRow);
+      let x = ER_M;
+      row.forEach(t => { pos[t.id] = {x, y}; x += size[t.id].w + ER_GX; });
+      y += Math.max(...row.map(t => size[t.id].h)) + ER_GY + 20;
+    }
+  } else {
+    const dims = tables.filter(t => t.type === 'dimension');
+    const isSub = t => { const u = users(t.id); return u.length > 0 && u.every(x => x.type === 'dimension'); };
+    const subs = dims.filter(isSub), main = dims.filter(t => !isSub(t));
+    const centre = facts, extras = tables.filter(t => !['fact', 'dimension'].includes(t.type));
+    const sideH = main.reduce((a, t) => a + size[t.id].h + ER_GY, 0) / 2;
+    const centreH = centre.reduce((a, t) => a + size[t.id].h + ER_GY, 0);
+    const extra = Math.max(0, (sideH - centreH) / Math.max(1, centre.length));
+    let y = ER_M + extra / 2;
+    centre.forEach(t => { pos[t.id] = {x: 0, y}; cy[t.id] = y + size[t.id].h / 2; y += size[t.id].h + ER_GY + extra; });
+    const target = t => { const u = users(t.id).filter(x => cy[x.id] !== undefined); return u.length ? u.reduce((a, x) => a + cy[x.id], 0) / u.length : 1e6; };
+    const side = {};
+    let hL = 0, hR = 0;
+    [...main].sort((a, b) => target(a) - target(b)).forEach(t => {
+      if (hL <= hR) { side[t.id] = 'L'; hL += size[t.id].h + ER_GY; } else { side[t.id] = 'R'; hR += size[t.id].h + ER_GY; }
     });
-    boxes += '</g>';
+    const stack = list => {
+      let bottom = ER_M;
+      list.map(t => [t, target(t)]).sort((a, b) => a[1] - b[1]).forEach(([t, tg]) => {
+        const h = size[t.id].h, yy = Math.max(bottom, tg < 1e5 ? tg - h / 2 : bottom);
+        pos[t.id] = {x: 0, y: yy}; cy[t.id] = yy + h / 2; bottom = yy + h + ER_GY;
+      });
+    };
+    stack(main.filter(t => side[t.id] === 'L')); stack(main.filter(t => side[t.id] === 'R'));
+    const sideOf = (t, seen = new Set()) => { if (side[t.id]) return side[t.id]; if (seen.has(t.id)) return 'L'; seen.add(t.id);
+      const u = users(t.id)[0]; return u ? sideOf(u, seen) : 'L'; };
+    subs.forEach(t => side[t.id] = sideOf(t));
+    // Lookups of lookups: place level by level so each target exists.
+    const subL = subs.filter(t => side[t.id] === 'L'), subR = subs.filter(t => side[t.id] === 'R');
+    stack(subL); stack(subR);
+    const cols = [subL, main.filter(t => side[t.id] === 'L'), centre, main.filter(t => side[t.id] === 'R'), subR].filter(c => c.length);
+    let x = ER_M;
+    cols.forEach(col => { const cw = Math.max(...col.map(t => size[t.id].w)); col.forEach(t => pos[t.id].x = x + (cw - size[t.id].w) / 2); x += cw + ER_GX; });
+    // Aggregates and views: one row underneath, centred on the facts.
+    if (extras.length) {
+      const bottom = Math.max(...Object.keys(pos).map(id => pos[id].y + size[id].h)) + ER_GY + 16;
+      const rowW = extras.reduce((a, t) => a + size[t.id].w, 0) + ER_GX / 2 * (extras.length - 1);
+      const fx = facts.length ? pos[facts[0].id].x + size[facts[0].id].w / 2 : x / 2;
+      let ex = Math.max(ER_M, fx - rowW / 2);
+      extras.forEach(t => { pos[t.id] = {x: ex, y: bottom}; ex += size[t.id].w + ER_GX / 2; });
+    }
+  }
+  Object.entries(st.manual).forEach(([id, p]) => { if (pos[id]) pos[id] = {...p}; });
+  return {pos, size, links, byId};
+}
+
+function erRowY(p, s, name) {
+  const i = s.rows.findIndex(c => c.name === name);
+  return i < 0 ? p.y + ER_HEAD / 2 : p.y + ER_HEAD + ER_PAD + i * ER_ROW + ER_ROW / 2;
+}
+function erEnd(x, y, u, kind, color) {
+  const p = dx => x + u * dx;
+  if (kind === 'many') return `<path d="M${p(17)},${y} L${x},${y - 7} M${p(17)},${y} L${x},${y} M${p(17)},${y} L${x},${y + 7} M${p(22)},${y - 7} V${y + 7}" stroke="${color}" stroke-width="1.6" fill="none"/>`;
+  return `<path d="M${p(9)},${y - 7} V${y + 7} M${p(15)},${y - 7} V${y + 7}" stroke="${color}" stroke-width="1.6" fill="none"/>`;
+}
+function erEdge(st, r, L, idx) {
+  const a = L.pos[r.from_id], b = L.pos[r.to_id], sa = L.size[r.from_id], sb = L.size[r.to_id];
+  const ay = erRowY(a, sa, r.from_column), by = erRowY(b, sb, r.to_column);
+  let ax, bx, ua, ub;
+  if (a.x + sa.w + 30 <= b.x) { ax = a.x + sa.w; bx = b.x; ua = 1; ub = -1; }
+  else if (b.x + sb.w + 30 <= a.x) { ax = a.x; bx = b.x + sb.w; ua = -1; ub = 1; }
+  else { ax = a.x + sa.w; bx = b.x + sb.w; ua = 1; ub = 1; }
+  const loop = ua === ub, off = 10 + (idx % 4) * 7;
+  const mx = loop ? Math.max(ax, bx) + 34 + off : (ax + bx) / 2 + (idx % 3 - 1) * 8;
+  const rad = Math.min(8, Math.abs(by - ay) / 2);
+  const dy = by > ay ? 1 : -1, s1 = Math.sign(mx - ax) || 1, s2 = Math.sign(bx - mx) || 1;
+  const d = Math.abs(by - ay) < 1 ? `M${ax},${ay} H${mx} H${bx}`
+    : `M${ax},${ay} H${mx - s1 * rad} Q${mx},${ay} ${mx},${ay + dy * rad} V${by - dy * rad} Q${mx},${by} ${mx + s2 * rad},${by} H${bx}`;
+  const fk = r.kind === 'fk';
+  const sel = (st.sel && st.sel.kind === 'edge' && st.sel.id === r.id) || (st.sel && st.sel.kind === 'table' && (st.sel.id === r.from_id || st.sel.id === r.to_id));
+  const color = sel ? '#D30E8C' : fk ? '#64748B' : '#A0AEC0';
+  const card = ER_CARD[r.cardinality] || ER_CARD['many-to-one'];
+  const lbl = `${card[0]}:${card[1]}`, ly = loop ? (ay + by) / 2 : (Math.abs(by - ay) < 1 ? ay : (ay + by) / 2);
+  const title = `${r.from_table}.${r.from_column} → ${r.to_table}.${r.to_column} (${r.cardinality || 'many-to-one'})`;
+  return `<g data-e="${erX(r.id)}" style="cursor:pointer"><title>${erX(title)}</title>
+    <path d="${d}" fill="none" stroke="transparent" stroke-width="12"/>
+    <path d="${d}" fill="none" stroke="${color}" stroke-width="${sel ? 2.2 : 1.5}" ${fk ? '' : 'stroke-dasharray="5 4"'} stroke-linejoin="round"/>
+    ${erEnd(ax, ay, ua, card[0] === '1' ? 'one' : 'many', color)}${erEnd(bx, by, ub, card[1] === '1' ? 'one' : 'many', color)}
+    <rect x="${mx - 16}" y="${ly - 9}" width="32" height="18" rx="9" fill="#fff" stroke="${color}" stroke-width="1"/>
+    <text x="${mx}" y="${ly + 4}" font-size="10.5" font-weight="700" fill="${sel ? '#9D174D' : '#334155'}" text-anchor="middle">${lbl}</text></g>`;
+}
+function erBox(st, t, p, s) {
+  const c = erColor(t), k = erKind(t), sel = st.sel && st.sel.kind === 'table' && st.sel.id === t.id;
+  const selCol = sel ? st.sel.col : null, w = s.w;
+  let out = `<g data-t="${erX(t.id)}" style="cursor:move">
+    <rect x="${p.x + 2}" y="${p.y + 4}" width="${w}" height="${s.h}" rx="10" fill="#0F172A" opacity="0.07"/>
+    <rect x="${p.x}" y="${p.y}" width="${w}" height="${s.h}" rx="10" fill="#fff" stroke="${sel ? '#D30E8C' : c}" stroke-width="${sel ? 2.4 : 1.3}" ${t.added ? 'stroke-dasharray="6 4"' : ''}/>
+    <path d="M${p.x},${p.y + 10} a10,10 0 0 1 10,-10 h${w - 20} a10,10 0 0 1 10,10 v${ER_HEAD - 10} h-${w} z" fill="${c}"/>
+    <text x="${p.x + 12}" y="${p.y + 21.5}" fill="#fff" font-size="12.5" font-weight="700">${erX(t.name)}</text>
+    <text x="${p.x + w - 10}" y="${p.y + 21}" fill="#fff" font-size="8.5" font-weight="700" letter-spacing="0.6" text-anchor="end" opacity="0.92">${ER_KIND[k] || erX(t.type)}${t.deployed ? ' ✓' : ''}</text>`;
+  s.rows.forEach((col, i) => {
+    const y = p.y + ER_HEAD + ER_PAD + i * ER_ROW;
+    const hl = selCol === col.name;
+    if (hl || i % 2) out += `<rect x="${p.x + 1}" y="${y}" width="${w - 2}" height="${ER_ROW}" fill="${hl ? '#FCE7F3' : '#F8FAFC'}"/>`;
+    let bx = p.x + 10;
+    const badge = (txt, bg, fg) => { const bw = txt.length * 6 + 8; const g = `<rect x="${bx}" y="${y + 3.5}" width="${bw}" height="12" rx="3" fill="${bg}"/><text x="${bx + bw / 2}" y="${y + 12.6}" font-size="8" font-weight="700" fill="${fg}" text-anchor="middle">${txt}</text>`; bx += bw + 4; return g; };
+    if (col.pk) out += badge('PK', '#FEF3C7', '#92400E');
+    if (col.fk) out += badge('FK', '#FCE7F3', '#9D174D');
+    if (col.agg) out += badge('Σ', '#D1FAE5', '#065F46');
+    const marks = (col.unique && !col.pk ? ' ◆' : '') + (col.check ? ' ✓' : '');
+    out += `<text data-col="${erX(col.name)}" x="${col.pk || col.fk || col.agg ? bx : p.x + 12}" y="${y + 13.2}" font-size="11" fill="#1E293B" font-weight="${col.pk ? 700 : 400}">${erX(col.name)}${marks}${col.nullable === false && !col.pk ? '' : ''}</text>
+      <text x="${p.x + w - 10}" y="${y + 13.2}" font-size="9.5" fill="#94A3B8" text-anchor="end">${erX(col.agg ? col.agg + '()' : col.type)}</text>`;
   });
-  host.innerHTML = `<svg width="${LANE_X[nLanes - 1] + W + 30}" height="${height}" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial, sans-serif">${edges}${boxes}</svg>`;
+  if (s.more) {
+    const y = p.y + ER_HEAD + ER_PAD + s.rows.length * ER_ROW;
+    out += `<text data-more="1" x="${p.x + 12}" y="${y + 13}" font-size="10.5" fill="#D30E8C" font-weight="600" style="cursor:pointer">+ ${s.more} more column${s.more > 1 ? 's' : ''} ▾</text>`;
+  }
+  return out + '</g>';
+}
+function erSvg(st, forExport) {
+  const L = erLayout(st);
+  st.lastPos = L.pos;
+  const ids = Object.keys(L.pos);
+  const W = Math.max(...ids.map(id => L.pos[id].x + L.size[id].w)) + ER_M + 60;
+  const H = Math.max(...ids.map(id => L.pos[id].y + L.size[id].h)) + ER_M;
+  const top = forExport ? 56 : 0;
+  const edges = L.links.map((r, i) => erEdge(st, r, L, i)).join('');
+  const boxes = (st.d.tables || []).map(t => erBox(st, t, L.pos[t.id], L.size[t.id])).join('');
+  const head = forExport ? `<rect width="${W}" height="${H + top}" fill="#FFFFFF"/>
+    <text x="${ER_M}" y="30" font-size="17" font-weight="700" fill="#1E293B">${erX(st.title || 'Gold data model')}</text>
+    <text x="${ER_M}" y="47" font-size="10.5" fill="#64748B">${erX(erSummary(st))} · Insight Migration Studio</text>` : '';
+  const size = forExport || !st.fit ? `width="${W}" height="${H + top}"` : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H + top}" ${size} preserveAspectRatio="xMidYMin meet" font-family="Segoe UI, Arial, sans-serif">${head}<g transform="translate(0,${top})">${edges}${boxes}</g></svg>`;
+}
+function erSummary(st) {
+  const t = st.d.tables || [], n = k => t.filter(x => x.type === k).length;
+  const links = (st.d.relationships || []).filter(r => r.kind === 'fk').length;
+  return `${n('fact')} fact(s) · ${n('dimension')} dimension(s)` + (n('aggregate') ? ` · ${n('aggregate')} aggregate(s)` : '') + ` · ${links} relationship(s)`;
+}
+
+function erDraw(d, hostId, opts = {}) {
+  const host = document.getElementById(hostId);
+  if (!host) return;
+  const st = ER[hostId] = Object.assign(ER[hostId] || {manual: {}, fit: true, all: false, expanded: new Set(), sel: null},
+    {d: d || {tables: [], relationships: []}, editable: !!opts.editable, title: opts.title || '', hostId});
+  const tables = st.d.tables || [];
+  if (!tables.length) { host.innerHTML = '<div style="padding:24px; color:#94A3B8;">No models yet — load the demo or use the AI Design Studio.</div>'; st.built = false; return; }
+  const ids = new Set(tables.map(t => t.id));
+  Object.keys(st.manual).forEach(id => { if (!ids.has(id)) delete st.manual[id]; });
+  if (st.sel && st.sel.kind === 'table' && !ids.has(st.sel.id)) st.sel = null;
+  if (st.sel && st.sel.kind === 'edge' && !(st.d.relationships || []).some(r => r.id === st.sel.id)) st.sel = null;
+  if (!st.built || !host.querySelector('.er-canvas')) {
+    const sw = c => `<svg width="22" height="10"><path d="M1,5 H21" stroke="#64748B" stroke-width="1.5"/>${c}</svg>`;
+    host.innerHTML = `<div class="er-bar"><span class="er-title"></span><span class="er-pill"></span><span class="er-sp"></span>
+        <button data-a="fit" title="Fit the whole model on the page">Fit to page</button>
+        <button data-a="all" title="Show every column">All columns</button>
+        <button data-a="layout" title="Put every table back in the suggested layout">Auto layout</button>
+        <button data-a="svg">⤓ SVG</button><button data-a="png">⤓ PNG</button>
+        ${st.editable ? '<button data-a="sql">⤓ SQL</button><button data-a="json">⤓ JSON</button>' : ''}</div>
+      <div class="er-legend">
+        <span><i style="background:${ER_COLOR.fact}"></i>Fact</span><span><i style="background:${ER_COLOR.dimension}"></i>Dimension</span>
+        <span><i style="background:${ER_COLOR.date}"></i>Date dimension</span><span><i style="background:${ER_COLOR.added}"></i>Added join key</span>
+        <span><i style="background:${ER_COLOR.aggregate}"></i>Aggregate</span>
+        <span>${sw('<path d="M21,1 L15,5 L21,9 M15,1 V9" stroke="#64748B" stroke-width="1.3" fill="none"/>')}many</span>
+        <span>${sw('<path d="M15,1 V9 M19,1 V9" stroke="#64748B" stroke-width="1.3" fill="none"/>')}one</span>
+        <span>N:1 many-to-one · 1:1 one-to-one · N:M many-to-many</span></div>
+      <div class="er-body"><div class="er-canvas"></div><div class="er-side"></div></div>`;
+    host.querySelector('.er-bar').addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) erAction(hostId, b.dataset.a); });
+    host.querySelector('.er-canvas').addEventListener('mousedown', e => erMouseDown(hostId, e));
+    st.built = true;
+  }
+  erRender(st);
+}
+function erRender(st) {
+  const host = document.getElementById(st.hostId);
+  if (!host || !host.querySelector('.er-canvas')) return;
+  const cv = host.querySelector('.er-canvas');
+  const side = host.querySelector('.er-side');
+  side.innerHTML = (st.sel ? `<button class="er-x" title="Close" onclick="ER['${st.hostId}'].sel=null; erRender(ER['${st.hostId}'])">✕</button>` : '') + erSide(st);
+  side.classList.toggle('open', !!st.sel);
+  cv.innerHTML = erSvg(st, false);
+  erFit(st);
+  host.querySelector('.er-title').textContent = st.title || 'Gold data model';
+  host.querySelector('.er-pill').textContent = erSummary(st);
+  host.querySelector('[data-a="fit"]').classList.toggle('on', st.fit);
+  host.querySelector('[data-a="all"]').classList.toggle('on', st.all);
+}
+// "Fit to page": scale the whole model to the visible width and height, so it reads as one page.
+function erFit(st) {
+  const cv = document.getElementById(st.hostId).querySelector('.er-canvas'), svg = cv && cv.querySelector('svg');
+  if (cv) cv.classList.toggle('fit', st.fit);
+  if (!svg || !st.fit) return;
+  const [, , W, H] = svg.getAttribute('viewBox').split(' ').map(Number);
+  const k = Math.min(1.15, (cv.clientWidth - 12) / W, Math.max(380, window.innerHeight * 0.74) / H);
+  svg.setAttribute('width', Math.round(W * k)); svg.setAttribute('height', Math.round(H * k));
+}
+let erResizeT = null;
+window.addEventListener('resize', () => { clearTimeout(erResizeT); erResizeT = setTimeout(() => Object.values(ER).forEach(st => st.built && erRender(st)), 150); });
+function erAction(hostId, a) {
+  const st = ER[hostId];
+  if (a === 'fit') st.fit = !st.fit;
+  else if (a === 'all') { st.all = !st.all; st.expanded.clear(); }
+  else if (a === 'layout') st.manual = {};
+  else if (a === 'svg') return erDownload(st, 'svg');
+  else if (a === 'png') return erDownload(st, 'png');
+  else if (a === 'sql' || a === 'json') return dsDownload(a);
+  erRender(st);
+}
+function erFileBase(st) { return ((st && st.title) || 'gold_model').replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+|_+$/g, '') || 'gold_model'; }
+function erSave(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function erDownload(st, kind) {
+  const svg = erSvg(st, true);
+  if (kind === 'svg') return erSave(new Blob([svg], {type: 'image/svg+xml'}), erFileBase(st) + '.svg');
+  const img = new Image();
+  img.onload = () => {
+    const vb = svg.match(/viewBox="0 0 ([\d.]+) ([\d.]+)"/), w = +vb[1], h = +vb[2], k = 2;
+    const cv = document.createElement('canvas'); cv.width = w * k; cv.height = h * k;
+    const ctx = cv.getContext('2d'); ctx.scale(k, k); ctx.drawImage(img, 0, 0, w, h);
+    cv.toBlob(b => erSave(b, erFileBase(st) + '.png'), 'image/png');
+  };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+}
+
+function erMouseDown(hostId, e) {
+  const st = ER[hostId], g = e.target.closest('[data-t]'), edge = e.target.closest('[data-e]');
+  if (e.button !== 0) return;
+  if (!g) {
+    if (edge) { st.sel = {kind: 'edge', id: edge.dataset.e}; erRender(st); }
+    else if (st.sel) { st.sel = null; erRender(st); }
+    return;
+  }
+  e.preventDefault();
+  const id = g.dataset.t, svg = e.currentTarget.querySelector('svg');
+  const scale = (svg.getScreenCTM() || {a: 1}).a || 1;
+  const start = {x: e.clientX, y: e.clientY}, orig = {...st.lastPos[id]};
+  const colEl = e.target.closest('[data-col]'), moreEl = e.target.closest('[data-more]');
+  let moved = false;
+  const move = ev => {
+    const dx = (ev.clientX - start.x) / scale, dy = (ev.clientY - start.y) / scale;
+    if (!moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+    moved = true;
+    st.manual[id] = {x: Math.max(4, orig.x + dx), y: Math.max(4, orig.y + dy)};
+    // Keep the rest where they are while dragging.
+    Object.entries(st.lastPos).forEach(([k, p]) => { if (!st.manual[k]) st.manual[k] = {...p}; });
+    const cv = document.getElementById(hostId).querySelector('.er-canvas');
+    cv.innerHTML = erSvg(st, false);
+    erFit(st);
+  };
+  const up = () => {
+    window.removeEventListener('mousemove', move); window.removeEventListener('mouseup', up);
+    if (moved) return;
+    if (moreEl) { st.expanded.add(id); }
+    st.sel = {kind: 'table', id, col: colEl ? colEl.dataset.col : null};
+    erRender(st);
+  };
+  window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+}
+
+/* Inspector: read-only details, or (AI Design Studio) an editor bound to dsDesign. */
+const erDesignIdx = id => { const m = /^design-(\d+)$/.exec(id || ''); return m ? +m[1] : -1; };
+function erSide(st) {
+  const d = st.d, sel = st.sel;
+  const help = `<h4>Model</h4><div class="muted" style="margin-bottom:8px;">${erX(erSummary(st))}</div>
+    <div class="muted">${st.editable ? 'Click a table or column to edit it, click a relationship line to change its cardinality or remove it. Drag tables to arrange them.'
+      : 'Click a table to see its columns, or a relationship line for its details. Drag tables to arrange them.'}</div>`;
+  if (!sel) return help;
+  if (sel.kind === 'edge') {
+    const r = (d.relationships || []).find(x => x.id === sel.id);
+    if (!r) return help;
+    const i = erDesignIdx(r.from_id), m = st.editable && i >= 0 && dsDesign ? dsDesign.models[i] : null;
+    const j = m ? m.columns.findIndex(c => c.name === r.from_column) : -1;
+    const cards = ['many-to-one', 'one-to-one', 'many-to-many'];
+    return `<h4>Relationship</h4>
+      <div><strong>${erX(r.from_table)}</strong>.${erX(r.from_column)}</div><div class="muted">references</div>
+      <div style="margin-bottom:8px;"><strong>${erX(r.to_table)}</strong>.${erX(r.to_column)}</div>
+      ${m && j >= 0 ? `<div class="row">Cardinality <select onchange="dsSetCol(${i},${j},'fk_cardinality',this.value)">${cards.map(c => `<option value="${c}" ${(r.cardinality || 'many-to-one') === c ? 'selected' : ''}>${c} (${ER_CARD[c].join(':')})</option>`).join('')}</select></div>
+        <div class="muted" style="margin:4px 0 8px;">Many-to-one: many ${erX(r.from_table.split('.').pop())} rows per ${erX(r.to_table.split('.').pop())} row. Many-to-many needs a bridge or conformed dimension.</div>
+        <button class="btn btn-outline dm-mini" style="color:#B91C1C;" onclick="ER['${st.hostId}'].sel=null; dsSetCol(${i},${j},'fk_references','')">Remove relationship</button>`
+        : `<div class="muted">Cardinality: ${erX(r.cardinality || 'many-to-one')} · ${r.kind === 'fk' ? 'foreign key' : 'join (' + erX(r.join_type) + ')'}</div>`}`;
+  }
+  const t = (d.tables || []).find(x => x.id === sel.id);
+  if (!t) return help;
+  const i = erDesignIdx(t.id), m = st.editable && i >= 0 && dsDesign ? dsDesign.models[i] : null;
+  if (!m) {
+    return `<h4><span style="color:${erColor(t)}">■</span> ${erX(t.full_name || t.name)}</h4>
+      <div class="muted" style="margin-bottom:6px;">${erX(t.description || t.type)}</div>
+      <div class="cols">${(t.columns || []).map(c => `<div class="row ${sel.col === c.name ? 'sel' : ''}" style="justify-content:space-between;">
+        <span>${c.pk ? '<b style="color:#92400E">PK</b> ' : ''}${c.fk ? '<b style="color:#9D174D">FK</b> ' : ''}${erX(c.name)}</span>
+        <span class="muted">${erX(c.type)}${c.ref ? ' → ' + erX(c.ref.split('.').slice(-2).join('.')) : ''}</span></div>`).join('')}</div>`;
+  }
+  const types = ['dimension', 'fact', 'aggregate', 'view', 'materialized_view'];
+  const cards = ['many-to-one', 'one-to-one', 'many-to-many'];
+  return `<h4><span style="color:${erColor(t)}">■</span> Table</h4>
+    <div class="row"><input type="text" style="flex:1; font-weight:700;" value="${dmAttr(m.name)}" onchange="dsRenameModel(${i}, this.value)">
+      <select onchange="dsSetModel(${i},'model_type',this.value)">${types.map(x => `<option value="${x}" ${m.model_type === x ? 'selected' : ''}>${x.replace('_', ' ')}</option>`).join('')}</select></div>
+    <div class="row"><input type="text" style="flex:1;" placeholder="Description" value="${dmAttr(m.description || '')}" onchange="dsSetModel(${i},'description',this.value)"></div>
+    <div class="cols">${(m.columns || []).map((c, j) => `<div class="row ${sel.col === c.name ? 'sel' : ''}" style="flex-wrap:wrap; padding:3px 2px; border-bottom:1px dashed #F1F5F9;">
+        <input type="text" style="flex:1; min-width:110px;" value="${dmAttr(c.name)}" onchange="dsRenameCol(${i},${j},this.value)">
+        <select onchange="dsSetCol(${i},${j},'data_type',this.value)">${DS_TYPES.map(x => `<option ${String(c.data_type).toUpperCase() === x ? 'selected' : ''}>${x}</option>`).join('')}</select>
+        <button class="btn btn-outline" style="padding:0 5px;" title="Remove column" onclick="dsRemoveCol(${i},${j})">✕</button>
+        <label title="Primary key" style="font-size:0.72rem;"><input type="checkbox" ${c.is_primary_key ? 'checked' : ''} onchange="dsSetCol(${i},${j},'is_primary_key',this.checked)"> PK</label>
+        <select title="Foreign key: references" style="flex:1; min-width:120px;" onchange="dsSetCol(${i},${j},'fk_references',this.value)">${dsFkOptions(i, c.fk_references || '')}</select>
+        ${c.fk_references ? `<select title="Cardinality" onchange="dsSetCol(${i},${j},'fk_cardinality',this.value)">${cards.map(x => `<option value="${x}" ${(c.fk_cardinality || 'many-to-one') === x ? 'selected' : ''}>${ER_CARD[x].join(':')}</option>`).join('')}</select>` : ''}
+      </div>`).join('')}</div>
+    <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:8px;">
+      <button class="btn btn-outline dm-mini" onclick="dsAddCol(${i})">+ Column</button>
+      <button class="btn btn-outline dm-mini" onclick="document.getElementById('dsModel-${i}').scrollIntoView({behavior:'smooth', block:'center'})">Full editor</button>
+      <button class="btn btn-outline dm-mini" style="color:#B91C1C;" onclick="ER['${st.hostId}'].sel=null; dsRemoveModel(${i})">Remove table</button></div>`;
 }
 
 /* ── SQL Preview & Deploy ── */
@@ -965,7 +1298,8 @@ async function dsSuggest(styleOverride) {
         schema_name: document.getElementById('dsSchema').value.trim() || 'GOLD',
         include_date_dim: document.getElementById('dsDateDim').checked, include_aggregate: document.getElementById('dsAgg').checked})});
     dsDirty = false;
-    st.innerHTML = dmMsg('ok', `${dsDesign.models.length} model(s) proposed as a ${dsDesign.style} schema.`);
+    if (ER.dsErSvg) { ER.dsErSvg.manual = {}; ER.dsErSvg.sel = null; ER.dsErSvg.expanded.clear(); }
+    st.innerHTML = dmMsg('ok', `${dsDesign.models.length} model(s) proposed: ${dmEsc(dsDesign.model_name || dsDesign.style + ' schema')}.`);
     document.getElementById('dsResult').style.display = '';
     document.getElementById('dsApplyStatus').innerHTML = '';
     dsRenderRecommendation();
@@ -974,15 +1308,25 @@ async function dsSuggest(styleOverride) {
   } catch (e) { st.innerHTML = dmMsg('err', e.message); }
 }
 
+const DS_PAT_ICON = {galaxy: '✦', star: '★', snowflake: '❄', dimension: '◇'};
 function dsRenderRecommendation() {
   const d = dsDesign, other = d.style === 'star' ? 'snowflake' : 'star';
   document.getElementById('dsStyleBox').innerHTML = `
     <div class="ds-style">
-      <div><div class="ds-style-name">${d.style === 'star' ? '★ Star schema' : '❄ Snowflake schema'}</div>
+      <div><div class="ds-style-name">${DS_PAT_ICON[d.pattern || d.style] || '★'} ${dmEsc(d.model_name || (d.style === 'star' ? 'Star schema' : 'Snowflake schema'))}</div>
         <div class="dm-sub" style="margin:2px 0 0;">${d.style === d.recommended_style ? 'Recommended for these tables' : 'Your choice · recommended: ' + dmEsc(d.recommended_style)}
           · target schema <strong>${dmEsc(d.schema)}</strong>${d.sandbox ? ' · builds in the demo sandbox' : ''}</div></div>
       <button class="btn btn-outline dm-mini write-action" onclick="dsSuggest('${other}')">Redesign as ${other}</button>
     </div>`;
+  const pats = [['star', '★ Star', 'One fact, flat dimensions'], ['snowflake', '❄ Snowflake', 'Normalized dimension hierarchies'],
+    ['galaxy', '✦ Galaxy', 'Several facts sharing dimensions'], ['dimension', '◇ Conformed dimensions', 'Dimensions only, no fact yet']];
+  document.getElementById('dsPatterns').innerHTML = '<div class="dm-hint" style="margin-top:10px;">Modelling pattern for the selected tables</div><div class="ds-pat">' +
+    pats.map(([k, l, s]) => `<div class="${d.pattern === k ? 'on' : ''}"><b>${l}${d.pattern === k ? ' — suggested' : ''}</b>${s}</div>`).join('') + '</div>' +
+    (d.pattern_reasons || []).map(r => `<div style="font-size:0.8rem; color:#4C1D95; margin:2px 0 6px;">${dmEsc(r)}</div>`).join('');
+  const icon = {added_key: '✚', add_table: 'ⓘ', isolated: '⚠'};
+  document.getElementById('dsSuggestions').innerHTML = (d.suggestions || []).length
+    ? '<div class="dm-hint">Join keys</div><div class="ds-sugg">' + d.suggestions.map(s => `<div class="${s.kind}">${icon[s.kind] || '•'} ${dmEsc(s.message)}</div>`).join('') + '</div>' : '';
+  document.getElementById('dsModelName').value = d.model_name || '';
   document.getElementById('dsReasons').innerHTML = d.reasons.map(r => `<li>${dmEsc(r)}</li>`).join('');
   document.getElementById('dsWarnings').innerHTML = d.warnings.length
     ? `<div class="ds-warn">${d.warnings.map(w => `<div>⚠ ${dmEsc(w)}</div>`).join('')}</div>` : '';
@@ -996,7 +1340,8 @@ function dsRenderRecommendation() {
       d.relationships.map(r => `<tr><td style="white-space:nowrap;">${dmEsc(r.from_table)}.<strong>${dmEsc(r.from_column)}</strong>
           <div class="dm-hint">&rarr; ${dmEsc(r.to_table)}.<strong>${dmEsc(r.to_column)}</strong></div></td>
         <td style="min-width:260px;"><div style="display:flex; align-items:center; gap:8px;"><div class="ds-bar" style="width:120px;"><i style="width:${Math.round(r.confidence * 100)}%; background:${r.confidence >= 0.85 ? '#16A34A' : '#F59E0B'}"></i></div>
-          <strong style="font-size:0.78rem;">${Math.round(r.confidence * 100)}%</strong></div>
+          <strong style="font-size:0.78rem;">${Math.round(r.confidence * 100)}%</strong>
+          <span class="dm-type" style="background:#475569">${dmEsc((ER_CARD[r.cardinality] || ER_CARD['many-to-one']).join(':'))} ${dmEsc(r.cardinality || 'many-to-one')}</span></div>
           <div style="font-size:0.75rem; color:#64748B; margin-top:2px;">${r.evidence.map(dmEsc).join(' · ')}</div></td></tr>`).join('') + '</tbody></table>'
     : '<span class="dm-sub">No relationships detected between the selected tables.</span>';
 }
@@ -1070,9 +1415,9 @@ function dsSetModel(i, k, v) { dsDesign.models[i][k] = v; dsTouch(k === 'model_t
 function dsSetCol(i, j, k, v) {
   const c = dsDesign.models[i].columns[j];
   if (k === 'precision' || k === 'scale') v = v === '' ? null : parseInt(v, 10);
-  if (['check_constraint', 'default_value', 'source_expression', 'aggregation', 'fk_references'].includes(k)) v = (v || '').trim() || null;
+  if (['check_constraint', 'default_value', 'source_expression', 'aggregation', 'fk_references', 'fk_cardinality'].includes(k)) v = (v || '').trim() || null;
   c[k] = v;
-  if (k === 'fk_references') c.is_foreign_key = !!v;
+  if (k === 'fk_references') { c.is_foreign_key = !!v; if (!v) c.fk_cardinality = null; else if (!c.fk_cardinality) c.fk_cardinality = 'many-to-one'; }
   if (k === 'is_primary_key' && v) c.nullable = false;
   dsTouch(k === 'is_primary_key' || k === 'is_unique');
 }
@@ -1109,6 +1454,7 @@ function dsRemoveJoin(i, k) { dsDesign.models[i].relationships.splice(k, 1); dsT
 function dsRemoveModel(i) {
   const m = dsDesign.models[i];
   dsDesign.models.splice(i, 1);
+  if (ER.dsErSvg) { ER.dsErSvg.manual = {}; ER.dsErSvg.sel = null; }   // table ids shift after a removal
   const prefix = `${m.schema_name}.${m.name}.`.toUpperCase();
   const refs = dsDesign.models.filter(o => (o.columns || []).some(c => (c.fk_references || '').toUpperCase().startsWith(prefix)));
   document.getElementById('dsApplyStatus').innerHTML = refs.length
@@ -1124,6 +1470,23 @@ function dsAddModel() {
   dsTouch(true);
 }
 
+let dsScript = '';
+function dsRedrawEr() { const st = ER.dsErSvg; if (st && dsDesign) { st.title = dsDesign.model_name || 'Gold data model'; erRender(st); } }
+function dsScriptText() {
+  return (dsDesign && dsDesign.model_name ? `-- Model: ${dsDesign.model_name}\n` : '') + dsScript;
+}
+function dsCopyScript() {
+  navigator.clipboard.writeText(dsScriptText()).then(() => { document.getElementById('dsScriptStatus').textContent = 'Copied.'; },
+    () => { document.getElementById('dsScriptStatus').textContent = 'Copy failed — select the text instead.'; });
+}
+function dsDownload(kind) {
+  if (!dsDesign) return;
+  const st = ER.dsErSvg, base = erFileBase({title: dsDesign.model_name});
+  if (kind === 'sql') return erSave(new Blob([dsScriptText()], {type: 'text/plain'}), base + '.sql');
+  const doc = {model_name: dsDesign.model_name, pattern: dsDesign.pattern, style: dsDesign.style, schema: dsDesign.schema,
+    models: dsDesign.models, layout: st ? st.manual : {}};
+  erSave(new Blob([JSON.stringify(doc, null, 2)], {type: 'application/json'}), base + '.json');
+}
 function dsValidateSoon() { clearTimeout(dsTimer); dsTimer = setTimeout(dsValidate, 400); }
 async function dsValidate() {
   if (!dsDesign) return;
@@ -1135,7 +1498,11 @@ async function dsValidate() {
 }
 function dsShowValidation(v) {
   dsIssues = v.issues || [];
-  dmDrawEr(v.er || {tables: [], relationships: []}, 'dsErSvg');
+  const er = v.er || {tables: [], relationships: []};
+  (er.tables || []).forEach(t => { const m = dsDesign.models[erDesignIdx(t.id)]; if (m && m._added_key) t.added = true; });
+  erDraw(er, 'dsErSvg', {editable: true, title: dsDesign.model_name || 'Gold data model'});
+  dsScript = v.script || '';
+  document.getElementById('dsScript').textContent = dsScript || '-- Fix the errors to generate the script.';
   const n = dsDesign.models.length;
   document.getElementById('dsValidBadge').innerHTML = v.errors
     ? `<span class="tc-badge tc-b-fail">${v.errors} error(s)</span> <span class="tc-badge tc-b-error">${v.warnings} warning(s)</span>`

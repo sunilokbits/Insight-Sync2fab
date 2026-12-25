@@ -36,10 +36,11 @@
   <div class="ca-step"><span class="ca-num">1</span> What will you migrate?</div>
   <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px;">
     <label style="font-size:0.84rem; color:#475569; display:flex; align-items:center; gap:6px;">Source
-      <select id="caSrc" class="ca-in" style="min-width:240px;"><option value="">Loading sources…</option></select></label>
-    <label style="font-size:0.82rem; color:#475569; display:flex; align-items:center; gap:5px;" title="Off: size only the tables in Job Configuration / Assessment. On: list every table in the source.">
-      <input type="checkbox" id="caSrcAll"> All tables in the source</label>
-    <span style="font-size:0.78rem; color:#94A3B8;">Rows and size are read live from the source's catalog (metadata only — no table scan).</span>
+      <select id="caSrc" class="ca-in" style="min-width:240px;" onchange="caLoadInventory()"><option value="">Loading sources…</option></select></label>
+    <input type="text" id="caFilter" class="ca-in" style="width:180px;" placeholder="Filter tables…" oninput="caRender()">
+    <button class="btn btn-outline" style="padding:4px 10px;" onclick="caSelectWhere(t => t.configured)" title="Tick only the tables that are in Job Configuration">Tick configured</button>
+    <button class="btn btn-outline" style="padding:4px 10px;" onclick="caSelectWhere(t => caMatch(t))" title="Tick only the tables matching the filter">Tick filtered</button>
+    <span style="font-size:0.78rem; color:#94A3B8;">Tables, rows and size come live from the selected source's catalog (metadata only — no table scan). Tick the tables to cost.</span>
   </div>
   <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
     <button class="btn btn-outline" onclick="caLoadInventory()"><span class="material-icons-outlined" style="font-size:16px">cloud_download</span> Load my tables</button>
@@ -341,11 +342,12 @@ function caRender() {
     body.innerHTML = '<tr><td colspan="7" style="color:#94A3B8; padding:14px;">No tables yet — load your tables, add one, or use a quick scenario.</td></tr>';
     document.getElementById('caTotals').innerHTML = ''; return;
   }
-  body.innerHTML = caTables.map((t, i) => `<tr>
+  const shown = caTables.map((t, i) => [t, i]).filter(([t]) => caMatch(t));
+  body.innerHTML = (shown.length ? '' : '<tr><td colspan="7" style="color:#94A3B8; padding:14px;">No table matches the filter.</td></tr>') + shown.map(([t, i]) => `<tr>
     <td><input type="checkbox" ${t.sel ? 'checked' : ''} onchange="caTables[${i}].sel=this.checked; caTotals()"></td>
-    <td><input class="ca-in" value="${caEsc(t.name)}" oninput="caTables[${i}].name=this.value"></td>
-    <td><input class="ca-in" type="number" min="0" step="1" value="${t.rows || ''}" placeholder="—" oninput="caTables[${i}].rows=+this.value||0; caTables[${i}].size_source='manual'; caTotals()"></td>
-    <td><input class="ca-in" type="number" min="0" step="any" value="${t.size_gb || ''}" placeholder="—" oninput="caTables[${i}].size_gb=+this.value||0; caTables[${i}].size_source='manual'; caTotals()"></td>
+    <td><div style="display:flex; align-items:center; gap:6px;"><input class="ca-in" value="${caEsc(t.name)}" oninput="caTables[${i}].name=this.value">${t.configured ? '<span title="In Job Configuration" style="font-size:0.68rem; font-weight:600; color:#7C3AED; background:#F3E8FF; border-radius:8px; padding:1px 7px; white-space:nowrap;">configured</span>' : ''}</div></td>
+    <td><input class="ca-in" type="number" min="0" step="1" value="${t.rows || ''}" placeholder="${t.size_source === 'source (live)' ? '0' : '—'}" oninput="caTables[${i}].rows=+this.value||0; caTables[${i}].size_source='manual'; caTotals()"></td>
+    <td><input class="ca-in" type="number" min="0" step="any" value="${t.size_gb || ''}" placeholder="${t.size_source === 'source (live)' ? '< 0.0001' : '—'}" title="${t.size_source === 'source (live)' && !t.size_gb ? 'Smaller than 0.0001 GB (about 100 KB)' : ''}" oninput="caTables[${i}].size_gb=+this.value||0; caTables[${i}].size_source='manual'; caTotals()"></td>
     <td><select class="ca-in" onchange="caTables[${i}].load_type=this.value">
       <option value="full" ${t.load_type === 'full' ? 'selected' : ''}>Full</option>
       <option value="incremental" ${t.load_type === 'incremental' ? 'selected' : ''}>Incremental</option></select></td>
@@ -362,7 +364,9 @@ function caTotals() {
   document.getElementById('caTotals').innerHTML = `<strong>${sel.length}</strong> of ${caTables.length} table(s) selected · ${caNum(rows)} rows · ${caGb(gb)} sized`
     + (missing ? ` · <span style="color:#B45309;">${missing} without a size — enter rows or GB</span>` : '');
 }
-function caToggleAll(on) { caTables.forEach(t => t.sel = on); caRender(); }
+function caMatch(t) { const q = ((document.getElementById('caFilter') || {}).value || '').trim().toLowerCase(); return !q || String(t.name).toLowerCase().includes(q); }
+function caSelectWhere(fn) { caTables.forEach(t => t.sel = !!fn(t)); caRender(); }
+function caToggleAll(on) { caTables.forEach(t => { if (caMatch(t)) t.sel = on; }); caRender(); }
 function caAddRow() { caTables.push({sel: true, name: 'schema.table_' + (caTables.length + 1), rows: 0, size_gb: 0, load_type: 'full', size_source: 'manual', has_pk: true}); caRender(); }
 function caScenario() {
   const gb = +document.getElementById('caScnGb').value, n = Math.max(1, Math.round(+document.getElementById('caScnTables').value || 1));
@@ -396,19 +400,18 @@ async function caLoadInventory() {
   try {
     const qs = new URLSearchParams();
     if (srcSel.value) qs.set('source_id', srcSel.value);
-    if (document.getElementById('caSrcAll').checked) qs.set('include_all', 'true');
     const r = await fetch('/api/fabric-governance/' + CID + '/estimate/inventory?' + qs);
     const d = await r.json();
     if (!r.ok) throw new Error(d.detail || 'Failed');
-    caTables = (d.tables || []).map(t => ({...t, sel: true}));
-    const unknown = caTables.filter(t => !t.size_gb && !t.rows).length;
+    caTables = (d.tables || []).map(t => ({...t, sel: t.selected !== undefined ? !!t.selected : true}));
     const live = d.live || {};
-    const liveErr = live.error ? ' <span style="color:#B45309;">Check the source on the Connection page, or tick “All tables” / enter sizes manually.</span>' : '';
+    const unknown = live.ok ? 0 : caTables.filter(t => !t.size_gb && !t.rows).length;
+    const liveErr = live.error ? ' <span style="color:#B45309;">Showing configured tables instead — check the source on the Connection page, or enter sizes manually.</span>' : '';
     note.innerHTML = caTables.length
       ? caEsc((d.notes || []).join(' ')) + liveErr + (unknown ? ` <span style="color:#B45309;">${unknown} table(s) have no size yet</span> — give them
           <input type="number" id="caFillGb" class="ca-in" style="width:80px; display:inline-block;" min="0" step="any" value="1"> GB each
           <button class="btn btn-outline" style="padding:2px 10px;" onclick="caFillUnknown()">Apply</button>` : '')
-      : caEsc((d.notes || []).join(' ')) + ' Nothing found yet — pick a source, tick “All tables in the source”, or add tables / a quick scenario.';
+      : caEsc((d.notes || []).join(' ')) + ' Nothing found yet — pick a source, or add tables / a quick scenario.';
     caRender();
   } catch (e) { note.innerHTML = '<span style="color:#E74C3C">Could not load tables: ' + caEsc(e.message) + '</span>'; }
 }

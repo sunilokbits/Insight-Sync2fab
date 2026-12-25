@@ -64,6 +64,7 @@ class ColumnDef(BaseModel):
     is_primary_key: bool = False
     is_foreign_key: bool = False
     fk_references: Optional[str] = None  # "schema.table.column"
+    fk_cardinality: Optional[str] = None  # many-to-one (default), one-to-one, many-to-many
     default_value: Optional[str] = None
     description: str = ""
     source_expression: Optional[str] = None  # SQL expression for derived columns

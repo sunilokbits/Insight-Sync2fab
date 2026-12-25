@@ -138,3 +138,55 @@ def test_constraint_ddl_and_tests(svc):
     assert made["CHECK [QTY] >= 0"].sql_expression.endswith("WHERE NOT ([QTY] >= 0)")
     assert made["Every A_KEY exists in DIM_A"].ref_table == "GOLD.DIM_A"
     assert svc.tests_from_constraints(fact.model_id) == []   # no duplicates on a second call
+
+
+def _text_tables():
+    V = "VARCHAR(50)"
+    so = [dict(ORDERID=str(i), CUSTOMERID=str(i % 7 + 1), EMPLOYEEID=str(i % 3 + 1), ORDERDATE=f"2024-01-{i % 28 + 1:02d}",
+               CHANNEL=["Web", "Store"][i % 2], SUBTOTAL=f"{100 + i}.50", TAXAMOUNT=f"{i}.25", ZIPCODE="02134")
+          for i in range(1, 40)]
+    inv = [dict(INVOICEID=str(i), ORDERID=str(i), CUSTOMERID=str(i % 7 + 1), INVOICEDATE=f"2024-02-{i % 28 + 1:02d}",
+                TOTALAMOUNT=f"{110 + i}.75", AMOUNTPAID="1.00") for i in range(1, 30)]
+    return [designer.profile_table("SILVER.FACT_SALES_ORDER", [(c, V) for c in so[0]], so),
+            designer.profile_table("SILVER.INVOICE", [(c, V) for c in inv[0]], inv)]
+
+
+def test_key_stem_handles_names_without_separators():
+    assert designer.key_stem("CUSTOMERID") == "customer"
+    assert designer.key_stem("CustomerId") == "customer"
+    assert designer.key_stem("order_key") == "order"
+    assert designer.key_stem("ID") == ""
+    assert designer.key_stem("AMOUNTPAID") is None and designer.key_stem("is_valid") is None
+    assert designer.key_stem("SUBTOTAL") is None
+
+
+def test_text_columns_get_real_types_but_codes_stay_text():
+    so, _ = _text_tables()
+    assert so.col("ORDERID").kind == "int" and so.col("ORDERID").inferred
+    assert so.col("SUBTOTAL").data_type == "DECIMAL" and so.col("ORDERDATE").kind == "date"
+    assert so.col("ZIPCODE").kind == "text" and not so.col("ZIPCODE").inferred  # leading zero / zip hint
+    assert so.col("CHANNEL").kind == "text"
+
+
+def test_two_facts_make_a_galaxy_with_an_added_conformed_key():
+    r = designer.design(_text_tables())
+    names = {m["name"]: m for m in r["models"]}
+    assert r["pattern"] == "galaxy" and "Sales Order & Invoice" in r["model_name"]
+    assert "FACT_SALES_ORDER" in names and "FACT_INVOICE" in names and "DIM_FACT_SALES_ORDER" not in names
+    assert any(x["from_column"] == "ORDERID" and x["to_table"] == "SILVER.FACT_SALES_ORDER" for x in r["relationships"])
+    inv = {c["name"]: c for c in names["FACT_INVOICE"]["columns"]}
+    assert inv["SALES_ORDER_KEY"]["fk_references"] == "GOLD.FACT_SALES_ORDER.SALES_ORDER_KEY"
+    # CUSTOMERID is on both facts with no customer table: a conformed dimension joins them.
+    assert names["DIM_CUSTOMER"]["columns"][0]["is_primary_key"]
+    assert inv["CUSTOMER_KEY"]["fk_references"] == "GOLD.DIM_CUSTOMER.CUSTOMER_KEY"
+    assert inv["CUSTOMER_KEY"]["fk_cardinality"] == "many-to-one"
+    assert any(s["kind"] == "added_key" for s in r["suggestions"])
+    assert any(s["kind"] == "add_table" and "EMPLOYEEID" in s["column"] for s in r["suggestions"])
+    assert "TRY_CAST" in inv["TOTALAMOUNT"]["source_expression"]
+
+
+def test_design_script_orders_creates_loads_then_constraints(svc):
+    r = svc.suggest_design("default", ALL_DEMO, "auto")
+    script = r["validation"]["script"]
+    assert script.index("CREATE TABLE") < script.index("INSERT INTO") < script.index("FOREIGN KEY")
+    assert script.index("[DIM_CUSTOMER] (") < script.index("[FACT_ORDER_ITEMS] (")

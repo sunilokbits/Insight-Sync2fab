@@ -120,33 +120,36 @@ STATS = [{"schema": "dbo", "table": "Orders", "rows": 5_000_000, "size_gb": 2.5,
          {"schema": "stage", "table": "tmp_load", "rows": 10, "size_gb": 0.0, "allocated_gb": 0.0}]
 
 
-def test_inventory_reads_live_sizes_for_configured_tables_from_selected_source(monkeypatch):
+def test_inventory_lists_only_the_live_source_tables(monkeypatch):
     jobs = [{"source_schema": "dbo", "source_table": "orders", "load_type": "incremental"},
             {"source_schema": "dbo", "source_table": "missing_tbl", "load_type": "full"}]
     svc, seen = _gov(monkeypatch, jobs, STATS)
     inv = svc.estimate_inventory("c1", source_id="sql")
     assert seen["source_id"] == "sql"
     by = {t["name"].lower(): t for t in inv["tables"]}
-    assert set(by) == {"dbo.orders", "dbo.missing_tbl"}  # source-only tables not added
+    assert set(by) == {"dbo.orders", "dbo.customers", "stage.tmp_load"}  # configured-only table dropped
+    assert all(t["size_source"] == "source (live)" for t in inv["tables"])
     assert by["dbo.orders"]["rows"] == 5_000_000 and by["dbo.orders"]["size_gb"] == 2.5
-    assert by["dbo.orders"]["size_source"] == "source (live)" and by["dbo.orders"]["load_type"] == "incremental"
+    assert by["dbo.orders"]["load_type"] == "incremental" and by["dbo.orders"]["configured"]
+    # Configured tables start ticked, the rest don't.
+    assert by["dbo.orders"]["selected"] and not by["dbo.customers"]["selected"]
     assert inv["live"]["matched"] == 1 and inv["live"]["missing"] == ["dbo.missing_tbl"]
     assert [s["source_id"] for s in inv["sources"]] == ["sf", "sql"]
 
 
-def test_inventory_lists_every_source_table_when_asked_or_nothing_configured(monkeypatch):
+def test_inventory_ticks_every_table_when_nothing_is_configured(monkeypatch):
     svc, seen = _gov(monkeypatch, [], STATS)
     inv = svc.estimate_inventory("c1", source_type="snowflake")
     assert seen["source_id"] == "sf" and len(inv["tables"]) == 3
     assert inv["tables"][0]["name"] == "dbo.Orders"  # largest first
-    svc, _ = _gov(monkeypatch, [{"source_schema": "dbo", "source_table": "Orders"}], STATS)
-    assert len(svc.estimate_inventory("c1", source_id="sql", include_all=True)["tables"]) == 3
+    assert all(t["selected"] for t in inv["tables"])
 
 
 def test_inventory_matches_on_unique_table_name_when_schema_differs(monkeypatch):
-    svc, _ = _gov(monkeypatch, [{"source_schema": "BRONZE", "source_table": "CUSTOMERS"}], STATS)
+    svc, _ = _gov(monkeypatch, [{"source_schema": "BRONZE", "source_table": "CUSTOMERS", "load_type": "incremental"}], STATS)
     inv = svc.estimate_inventory("c1", source_id="sql")
-    assert len(inv["tables"]) == 1 and inv["tables"][0]["rows"] == 20_000
+    by = {t["name"]: t for t in inv["tables"]}
+    assert len(by) == 3 and by["dbo.Customers"]["configured"] and by["dbo.Customers"]["load_type"] == "incremental"
     assert inv["live"]["matched"] == 1 and not inv["live"]["missing"]
 
 

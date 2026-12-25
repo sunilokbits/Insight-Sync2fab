@@ -40,6 +40,42 @@ PRICE_HINTS = ("unit_price", "price", "rate")
 DISCOUNT_HINTS = ("discount_pct", "discount_percent", "discount_rate", "discount")
 EVENT_DATE_HINTS = ("order", "transaction", "sale", "invoice", "event", "booking", "posting", "txn")
 _VARCHAR_STEPS = (10, 20, 50, 100, 256, 1000, 4000, 8000)
+# Prefixes Silver tables often carry; stripped before naming Gold tables (FACT_SALES_ORDER -> SALES_ORDER).
+_TABLE_PREFIXES = ("fact_", "fct_", "dim_", "stg_", "silver_", "slv_", "tbl_", "src_", "raw_", "bronze_", "brz_")
+# Words ending in "id"/"key" that are not keys (AMOUNT_PAID, IS_VALID, ...).
+_NOT_KEY_WORDS = ("paid", "valid", "void", "grid", "hybrid", "fluid", "rapid", "solid", "liquid", "humid",
+                  "android", "squid", "avoid", "acid", "covid", "turkey", "hockey", "jockey", "monkey",
+                  "whiskey", "donkey")
+# Text columns that look numeric but must stay text (leading zeros, formatting).
+_KEEP_TEXT_HINTS = ("zip", "postal", "postcode", "phone", "mobile", "fax", "ssn", "pin", "iban", "swift",
+                    "account_no", "acct_no", "barcode", "ean", "upc", "isbn")
+_INT_RE = re.compile(r"^-?\d{1,18}$")
+_NUM_RE = re.compile(r"^-?\d{1,20}(\.\d{1,10})?$")
+_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+_TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d{1,7})?)?$")
+
+
+def _compact(s: str) -> str:
+    return re.sub(r"[^0-9a-z]", "", (s or "").lower())
+
+
+def key_stem(name: str) -> Optional[str]:
+    """The entity a key column points at, or None if it is not key-like.
+
+    customer_id / CUSTOMER_KEY / CustomerID / ORDERID -> "customer" / "order";
+    a bare "id" gives "" (the table's own key)."""
+    n = (name or "").strip().lower()
+    if n in ("id", "key", "sk"):
+        return ""
+    if any(n.endswith(w) for w in _NOT_KEY_WORDS):
+        return None
+    for suf in KEY_SUFFIXES:
+        if n.endswith(suf) and len(n) > len(suf):
+            return n[: -len(suf)]
+    m = re.match(r"^(.{2,}?)(id|key)$", n)   # no separator: ORDERID, CustomerId, productkey
+    if m:
+        return m.group(1).rstrip("_ ")
+    return None
 
 
 # ── Profiling ─────────────────────────────────────────────────────
@@ -58,6 +94,7 @@ class ColumnProfile:
     max_len: int = 0
     samples: list = field(default_factory=list)
     values: set = field(default_factory=set)
+    inferred: bool = False   # stored as text, but every sampled value is a number / date
 
     @property
     def is_unique(self) -> bool:
@@ -69,11 +106,10 @@ class ColumnProfile:
 
     @property
     def key_like(self) -> bool:
-        n = self.name.lower()
-        return n == "id" or n.endswith(KEY_SUFFIXES)
+        return key_stem(self.name) is not None
 
     def to_dict(self) -> dict:
-        return {"name": self.name, "raw_type": self.raw_type, "kind": self.kind,
+        return {"name": self.name, "raw_type": self.raw_type, "kind": self.kind, "inferred": self.inferred,
                 "type": gold_type_label(self.data_type, self.precision, self.scale),
                 "nulls": self.nulls, "distinct": self.distinct, "sampled": self.sampled,
                 "unique": self.is_unique, "samples": [str(s) for s in self.samples]}
@@ -156,12 +192,46 @@ def _norm(v: Any) -> Optional[str]:
     return s or None
 
 
+def _infer_text_type(cp: ColumnProfile) -> None:
+    """Silver tables loaded as text (everything VARCHAR) still hold numbers and dates.
+    When every sampled value parses, model the Gold column with the real type
+    (the load casts it with TRY_CAST)."""
+    n = cp.name.lower()
+    if any(h in n for h in _KEEP_TEXT_HINTS):
+        return
+    vals = cp.values
+    if all(_INT_RE.match(v) for v in vals):
+        if any(len(v.lstrip("-")) > 1 and v.lstrip("-").startswith("0") for v in vals):
+            return  # leading zeros: a code, keep text
+        big = any(abs(int(v)) > 2_147_483_647 for v in vals)
+        cp.kind, cp.data_type, cp.precision, cp.scale = ("bigint", "BIGINT", None, None) if big else ("int", "INTEGER", None, None)
+    elif all(_NUM_RE.match(v) for v in vals):
+        frac = max((len(v.split(".", 1)[1]) for v in vals if "." in v), default=2)
+        whole = max(len(v.lstrip("-").split(".", 1)[0]) for v in vals)
+        scale = min(6, max(2, frac))
+        cp.kind, cp.data_type = "decimal", "DECIMAL"
+        cp.precision, cp.scale = (38 if whole + scale > 18 else 18), scale
+    elif all(_DATE_RE.match(v) for v in vals):
+        cp.kind, cp.data_type, cp.precision, cp.scale = "date", "DATE", None, None
+    elif all(_TS_RE.match(v) or _DATE_RE.match(v) for v in vals):
+        cp.kind, cp.data_type, cp.precision, cp.scale = "timestamp", "TIMESTAMP", None, None
+    else:
+        return
+    cp.inferred = True
+
+
+def _cast_type(c: ColumnProfile) -> str:
+    return {"INTEGER": "INT", "BIGINT": "BIGINT", "DATE": "DATE", "TIMESTAMP": "DATETIME2(6)"}.get(
+        c.data_type, f"DECIMAL({c.precision or 18},{c.scale if c.scale is not None else 2})")
+
+
 def profile_table(ref: str, columns: list[tuple[str, str]], rows: list[dict], total_rows: Optional[int] = None) -> TableProfile:
     schema, _, name = ref.rpartition(".")
     profs = []
     for cname, ctype in columns:
         kind, dt, p, s = normalize_type(ctype)
         cp = ColumnProfile(name=cname, raw_type=ctype, kind=kind, data_type=dt, precision=p, scale=s)
+        all_str = True
         for r in rows:
             v = r.get(cname)
             cp.sampled += 1
@@ -169,11 +239,14 @@ def profile_table(ref: str, columns: list[tuple[str, str]], rows: list[dict], to
             if nv is None:
                 cp.nulls += 1
                 continue
+            all_str = all_str and isinstance(v, str)
             cp.values.add(nv)
             cp.max_len = max(cp.max_len, len(nv))
             if len(cp.samples) < 3 and v not in cp.samples:
                 cp.samples.append(v)
         cp.distinct = len(cp.values)
+        if cp.kind == "text" and all_str and cp.values:
+            _infer_text_type(cp)
         if cp.kind == "text" and not cp.precision:
             need = max(1, int(cp.max_len * 1.5))
             cp.precision = next((x for x in _VARCHAR_STEPS if x >= need), 8000)
@@ -201,8 +274,43 @@ def gold_ident(name: str) -> str:
     return s[:128]
 
 
+def plain_name(table: TableProfile) -> str:
+    """Table name without a layer / role prefix: FACT_SALES_ORDER -> sales_order."""
+    n = table.name.lower()
+    for p in _TABLE_PREFIXES:
+        if n.startswith(p) and len(n) > len(p):
+            return n[len(p):]
+    for sfx in ("_fact", "_dim"):
+        if n.endswith(sfx) and len(n) > len(sfx):
+            return n[: -len(sfx)]
+    return n
+
+
+def table_base(table: TableProfile) -> str:
+    return singular(plain_name(table))
+
+
+def role_hint(table: TableProfile) -> str:
+    n = table.name.lower()
+    if n.startswith(("fact_", "fct_")) or n.endswith("_fact"):
+        return "fact"
+    if n.startswith("dim_") or n.endswith("_dim"):
+        return "dimension"
+    return ""
+
+
+def _entity_names(table: TableProfile) -> set[str]:
+    """Compact names a key column may use for this table: salesorder, order, fact_sales_order."""
+    base = table_base(table)
+    out = {_compact(base), _compact(table.name), _compact(singular(table.name))}
+    last = base.split("_")[-1]
+    if len(last) >= 3:
+        out.add(_compact(last))
+    return {x for x in out if x}
+
+
 def _short(table: TableProfile) -> str:
-    return gold_ident(singular(table.name))
+    return gold_ident(table_base(table))
 
 
 def _has_hint(name: str, hints) -> bool:
@@ -213,14 +321,15 @@ def _has_hint(name: str, hints) -> bool:
 # ── Key detection ─────────────────────────────────────────────────
 
 def detect_primary_key(t: TableProfile) -> None:
-    base = singular(t.name)
+    entity = _entity_names(t)
     best, best_score = None, -99
     for i, c in enumerate(t.columns):
         if c.kind not in ("int", "bigint", "text"):
             continue
         n = c.name.lower()
+        stem = key_stem(c.name)
         score = 0.0
-        if n in (f"{base}_id", f"{base}_key", f"{base}_code", f"{t.name.lower()}_id"):
+        if stem and _compact(stem) in entity:
             score += 6
         elif n == "id":
             score += 5
@@ -240,7 +349,8 @@ def detect_primary_key(t: TableProfile) -> None:
                        + (" and its name matches the table" if best_score >= 5 else ""))
         return
     # No unique column: fall back to the name only, flagged as low confidence.
-    named = next((c for c in t.columns if c.name.lower() in (f"{base}_id", "id")), None)
+    named = next((c for c in t.columns if c.name.lower() == "id"
+                  or (key_stem(c.name) and _compact(key_stem(c.name)) in entity)), None)
     if named:
         t.pk = named.name
         t.pk_reason = f"{named.name} looks like the key by name, but it is NOT unique in the sample - check the data"
@@ -261,13 +371,17 @@ def detect_foreign_keys(tables: list[TableProfile]) -> list[dict]:
                     continue
                 if (c.kind in ("int", "bigint")) != (pk.kind in ("int", "bigint")):
                     continue  # type mismatch (number vs text)
-                cn, pn, bs = c.name.lower(), pk.name.lower(), singular(b.name)
+                cn, pn = c.name.lower(), pk.name.lower()
+                cstem, pstem = key_stem(c.name), key_stem(pk.name)
+                entity = _entity_names(b)
                 name_score = 0.0
-                if cn == pn and pn != "id":
+                if _compact(cn) == _compact(pn) and pn not in ("id", "key"):
                     name_score = 0.5
-                elif cn in (f"{bs}_id", f"{bs}_key", f"{bs}_code", f"{bs}_{pn}"):
+                elif cstem and _compact(cstem) in entity:
                     name_score = 0.5
-                elif c.key_like and bs in cn:
+                elif cstem and pstem and _compact(cstem) == _compact(pstem):
+                    name_score = 0.5
+                elif c.key_like and any(len(e) >= 4 and e in _compact(cn) for e in entity):
                     name_score = 0.3
                 if name_score == 0 and not c.key_like:
                     continue  # value overlap alone is not evidence (e.g. quantity 1..4 vs ids 1..8)
@@ -287,7 +401,8 @@ def detect_foreign_keys(tables: list[TableProfile]) -> list[dict]:
                     evidence.append(f"{len(c.values - pk.values)} orphan value(s), e.g. {', '.join(orphans)}")
                 cand = {"from_table": a.ref, "from_column": c.name, "to_table": b.ref, "to_column": pk.name,
                         "confidence": conf, "evidence": evidence, "match_pct": round(frac * 100),
-                        "orphans": len(c.values - pk.values)}
+                        "orphans": len(c.values - pk.values),
+                        "cardinality": "one-to-one" if c.is_unique else "many-to-one"}
                 if not best or cand["confidence"] > best["confidence"]:
                     best = cand
             if best:
@@ -323,16 +438,30 @@ def classify(tables: list[TableProfile], rels: list[dict]) -> dict:
         return (2 * len(out_edges[t.ref]) + 2 * len(_measures(t, fk)) + (1 if _dates(t) else 0)
                 - 3 * len(in_edges[t.ref]) + (1 if t.total_rows == max_rows and len(tables) > 1 else 0))
 
-    facts = [t for t in tables if not in_edges[t.ref] and out_edges[t.ref] and fact_score(t) >= 3]
+    hints = {t.ref: role_hint(t) for t in tables}
+    # A table named as a fact (FACT_x / x_FACT) is one; otherwise use the structure.
+    facts = [t for t in tables if hints[t.ref] == "fact"]
+    facts += [t for t in tables if t not in facts and hints[t.ref] != "dimension"
+              and not in_edges[t.ref] and out_edges[t.ref] and fact_score(t) >= 3]
     if not facts and len(tables) > 1:
-        cands = sorted((t for t in tables if out_edges[t.ref]), key=fact_score, reverse=True)
+        cands = sorted((t for t in tables if out_edges[t.ref] and hints[t.ref] != "dimension"),
+                       key=fact_score, reverse=True)
         if cands:
             facts = [cands[0]]
+    if not facts and len(tables) > 1:
+        # No links found: transaction-like tables (several measures and a date) are facts on their own.
+        facts = [t for t in tables if hints[t.ref] != "dimension" and len(_measures(t, set())) >= 2 and _dates(t)]
     for t in facts:
         t.role = "fact"
         fk = {r["from_column"] for r in out_edges[t.ref]}
-        t.role_reason = (f"{len(out_edges[t.ref])} foreign key(s), {len(_measures(t, fk))} measure(s)"
-                         f"{', a date column' if _dates(t) else ''}, and no table references it")
+        why = [f"{len(out_edges[t.ref])} foreign key(s)", f"{len(_measures(t, fk))} measure(s)"]
+        if _dates(t):
+            why.append("a date column")
+        if hints[t.ref] == "fact":
+            why.insert(0, "named as a fact table")
+        elif not in_edges[t.ref]:
+            why.append("no table references it")
+        t.role_reason = ", ".join(why)
 
     # Header: the transaction table a line-level fact belongs to (orders -> order_items).
     # It is referenced only by that fact and carries the event date; a matching name
@@ -407,11 +536,11 @@ def recommend_style(tables: list[TableProfile], rels: list[dict]) -> tuple[str, 
 # ── Model generation ──────────────────────────────────────────────
 
 def _col(name, dt, *, p=None, s=None, pk=False, nullable=True, expr=None, agg=None, fk=None, desc="",
-         unique=False, check=None, default=None) -> dict:
+         unique=False, check=None, default=None, card=None) -> dict:
     return {"name": name, "data_type": dt, "precision": p, "scale": s, "nullable": nullable and not pk,
             "is_primary_key": pk, "is_foreign_key": bool(fk), "fk_references": fk, "source_expression": expr,
             "aggregation": agg, "description": desc, "is_unique": unique, "check_constraint": check,
-            "default_value": default}
+            "default_value": default, "fk_cardinality": (card or "many-to-one") if fk else None}
 
 
 def _from_profile(c: ColumnProfile, gold_name: str, expr: str, **kw) -> dict:
@@ -419,7 +548,13 @@ def _from_profile(c: ColumnProfile, gold_name: str, expr: str, **kw) -> dict:
 
 
 def _expr(t: TableProfile, c: str) -> str:
-    return f"{t.ref}.[{c}]"
+    e = f"{t.ref}.[{c}]"
+    cp = t.col(c)
+    return f"TRY_CAST({e} AS {_cast_type(cp)})" if cp is not None and cp.inferred else e
+
+
+def _title(name: str) -> str:
+    return " ".join(w.capitalize() for w in re.split(r"[_\s]+", name) if w)
 
 
 def _date_key_expr(t: TableProfile, c: str) -> str:
@@ -535,7 +670,8 @@ def design(tables: list[TableProfile], style: str = "auto", schema: str = "GOLD"
                 sub = sub_fk[c.name]
                 if chosen == "snowflake":
                     cols.append(_from_profile(c, names.take(key_name(sub)), _expr(t, c.name),
-                                              fk=f"{dim_ref(sub)}.{key_name(sub)}", desc=f"Snowflake link to {sub.name}"))
+                                              fk=f"{dim_ref(sub)}.{key_name(sub)}", desc=f"Snowflake link to {sub.name}",
+                                              card="many-to-one"))
                 continue
             cols.append(_from_profile(c, names.take(c.name), _expr(t, c.name)))
         if chosen == "star":
@@ -547,10 +683,60 @@ def design(tables: list[TableProfile], style: str = "auto", schema: str = "GOLD"
         models.append(m)
 
     # Facts.
-    for f in [t for t in tables if t.role == "fact"]:
+    fact_tables = [t for t in tables if t.role == "fact"]
+    fact_model_name = {f.ref: f"FACT_{gold_ident(plain_name(f))}" for f in fact_tables}
+    fact_key_name = {f.ref: f"{_short(f)}_KEY" for f in fact_tables if f.pk}
+    suggestions: list[dict] = []
+
+    # Join keys with no table behind them. A key on two or more facts (CUSTOMERID on
+    # orders and invoices) links them many-to-many; a conformed dimension is added so
+    # both facts join it one-to-many. A key on one fact only stays a degenerate key.
+    linked = {(r["from_table"], r["from_column"]) for r in rels}
+    open_keys: dict[str, list[tuple[TableProfile, ColumnProfile]]] = {}
+    for f in fact_tables:
+        for c in f.columns:
+            stem = key_stem(c.name)
+            if c.name == f.pk or (f.ref, c.name) in linked or not stem:
+                continue
+            open_keys.setdefault(_compact(stem), []).append((f, c))
+    stub_map: dict[tuple[str, str], tuple[str, str]] = {}
+    taken_names = {m["name"] for m in models}
+    for items in open_keys.values():
+        stem = key_stem(items[0][1].name)
+        facts_with = sorted({f.name for f, _ in items})
+        dname, kname = f"DIM_{gold_ident(stem)}", f"{gold_ident(stem)}_KEY"
+        if len(facts_with) >= 2 and dname not in taken_names:
+            src_f, src_c = max(items, key=lambda x: (x[1].distinct, x[0].total_rows))
+            taken_names.add(dname)
+            models.append({"name": dname, "schema_name": schema, "model_type": "dimension",
+                           "description": f"Conformed {_title(stem)} dimension: the {src_c.name} values shared by "
+                                          f"{' and '.join(facts_with)}. Add the {_title(stem)} Silver table to give it attributes.",
+                           "source_tables": [src_f.ref], "relationships": [],
+                           "filter_conditions": [f"{_expr(src_f, src_c.name)} IS NOT NULL"],
+                           "columns": [_from_profile(src_c, kname, _expr(src_f, src_c.name), pk=True,
+                                                     desc="Natural key (added to join the facts)")],
+                           "group_by_columns": [kname], "_role": "dimension", "_source": src_f.ref, "_added_key": True})
+            for f, c in items:
+                stub_map[(f.ref, c.name)] = (dname, kname)
+            reasons.append(f"{items[0][1].name} appears on {' and '.join(facts_with)} but no {_title(stem)} table was "
+                           f"selected, so the facts relate many-to-many. Added {dname} as a conformed dimension "
+                           f"(key {kname}) so each fact joins it one-to-many.")
+            suggestions.append({"kind": "added_key", "column": items[0][1].name, "model": dname,
+                                "message": f"Added {dname}.{kname} to join {' and '.join(facts_with)}. "
+                                           f"Select the {_title(stem)} Silver table to fill in its attributes."})
+            if src_f.sampled < src_f.total_rows or len(items) > 1:
+                warnings.append(f"{dname} is built from {src_f.name}.{src_c.name}; values that only appear on the other "
+                                "fact(s) will be flagged by the referential-integrity tests.")
+        else:
+            for f, c in items:
+                suggestions.append({"kind": "add_table", "column": f"{f.name}.{c.name}", "model": dname,
+                                    "message": f"{c.name} on {f.name} points at {_a(_title(stem))} table that is not selected. "
+                                               f"Add it to build {dname}; until then it stays on the fact as a degenerate key."})
+
+    for f in fact_tables:
         names = _Names()
         header = next((by_ref[h] for h, fact in info["headers"].items() if fact == f.ref), None)
-        m = {"name": f"FACT_{gold_ident(f.name)}", "schema_name": schema, "model_type": "fact",
+        m = {"name": fact_model_name[f.ref], "schema_name": schema, "model_type": "fact",
              "description": f"Fact at the grain of one {singular(f.name).replace('_', ' ')} row"
                             + (f", with header attributes from {header.name}" if header else "") + ".",
              "source_tables": [f.ref], "columns": [], "relationships": [], "filter_conditions": [],
@@ -573,12 +759,19 @@ def design(tables: list[TableProfile], style: str = "auto", schema: str = "GOLD"
                 if header and r["to_table"] == header.ref:
                     continue
                 target = by_ref[r["to_table"]]
+                c = src.col(r["from_column"])
+                if target.role == "fact" and target.ref != f.ref and target.ref in fact_key_name:
+                    tname, tkey = fact_model_name[target.ref], fact_key_name[target.ref]
+                    cols.append(_from_profile(c, names.take(tkey), _expr(src, c.name), fk=f"{schema}.{tname}.{tkey}",
+                                              desc=f"Links to {tname} (fact-to-fact; {round(r['confidence'] * 100)}% confidence)",
+                                              card=r.get("cardinality")))
+                    continue
                 if target.ref not in dim_models:
                     continue
-                c = src.col(r["from_column"])
                 cols.append(_from_profile(c, names.take(key_name(target)), _expr(src, c.name),
                                           fk=f"{dim_ref(target)}.{key_name(target)}",
-                                          desc=f"Foreign key to DIM_{_short(target)} ({round(r['confidence'] * 100)}% confidence)"))
+                                          desc=f"Foreign key to DIM_{_short(target)} ({round(r['confidence'] * 100)}% confidence)",
+                                          card=r.get("cardinality")))
         # Date key.
         date_src, date_col = None, None
         for src in [f] + ([header] if header else []):
@@ -609,6 +802,11 @@ def design(tables: list[TableProfile], style: str = "auto", schema: str = "GOLD"
         for src in [f] + ([header] if header else []):
             for c in src.columns:
                 if (src.ref, c.name) in used_src:
+                    continue
+                if (src.ref, c.name) in stub_map:
+                    dname, kname = stub_map[(src.ref, c.name)]
+                    cols.append(_from_profile(c, names.take(kname), _expr(src, c.name), fk=f"{schema}.{dname}.{kname}",
+                                              desc=f"Foreign key to {dname} (conformed key added by the designer)"))
                     continue
                 if c.key_like and src is f:
                     # A key with no matching dimension in the selection: keep it as a degenerate key.
@@ -658,6 +856,11 @@ def design(tables: list[TableProfile], style: str = "auto", schema: str = "GOLD"
                             _col("DAY_OF_MONTH", "INTEGER", expr=f"DAY({e})")],
                 "group_by_columns": ["DATE_KEY", "FULL_DATE", "YEAR", "QUARTER", "MONTH", "DAY_OF_MONTH"]})
             reasons.append(f"Built DIM_DATE from {date_src.name}.{date_col.name} with a yyyymmdd DATE_KEY.")
+        elif date_col is not None and include_date_dim:
+            dd = next(x for x in models if x["name"] == "DIM_DATE")
+            if dd.get("_source") != date_src.ref:
+                warnings.append(f"DIM_DATE holds the dates of {dd['_source'].split('.')[-1]}; {date_src.name}.{date_col.name} "
+                                "dates outside them will fail the DATE_KEY test - widen DIM_DATE to a full calendar if needed.")
 
         # Additive measures only: summing prices, rates or percentages is meaningless.
         sums = [c for c in cols if c.get("description", "").startswith(("Measure", "Derived"))
@@ -674,7 +877,7 @@ def design(tables: list[TableProfile], style: str = "auto", schema: str = "GOLD"
                                   p=18 if c["data_type"] in ("DECIMAL", "FLOAT") else None,
                                   s=2 if c["data_type"] in ("DECIMAL", "FLOAT") else None,
                                   expr=f"{fact_ref}.[{c['name']}]", agg="SUM"))
-            models.append({"name": f"AGG_{gold_ident(f.name)}_MONTHLY"[:128], "schema_name": schema,
+            models.append({"name": f"AGG_{gold_ident(plain_name(f))}_MONTHLY"[:128], "schema_name": schema,
                            "model_type": "aggregate", "description": f"Monthly totals of {m['name']}.",
                            "source_tables": [fact_ref], "relationships": [], "filter_conditions": [],
                            "columns": acols, "group_by_columns": ["YEAR_MONTH"], "_role": "aggregate",
@@ -682,13 +885,64 @@ def design(tables: list[TableProfile], style: str = "auto", schema: str = "GOLD"
 
     for m in models:
         m.setdefault("tags", {})
+
+    # Tables that ended up joined to nothing.
+    joined = {r["from_table"] for r in rels} | {r["to_table"] for r in rels} | {f for f, _ in stub_map}
+    for t in tables:
+        if len(tables) > 1 and t.ref not in joined:
+            suggestions.append({"kind": "isolated", "column": t.name, "model": "",
+                                "message": f"{t.name} shares no key with the other selected tables. Add the table that links "
+                                           "them, or add a key column in the editor."})
+    inferred = [f"{t.name}.{c.name}" for t in tables for c in t.columns if c.inferred]
+    if inferred:
+        reasons.append(f"{len(inferred)} text column(s) hold only numbers or dates (e.g. {', '.join(inferred[:3])}); "
+                       "they get real Gold types and are converted with TRY_CAST in the load.")
+    pattern, pattern_why = model_pattern(tables, models, chosen)
+    if pattern == "galaxy" and reasons and reasons[0].startswith("No dimension hierarchies"):
+        reasons[0] = "No dimension hierarchies were found, so every fact uses flat (star-style) dimensions."
     return {
         "style": chosen, "recommended_style": recommended, "schema": schema,
-        "reasons": reasons, "warnings": warnings,
+        "pattern": pattern, "pattern_reasons": pattern_why, "model_name": suggest_model_name(tables, pattern),
+        "reasons": reasons, "warnings": warnings, "suggestions": suggestions,
         "profiles": [t.to_dict() for t in tables],
         "relationships": rels,
         "models": models,
     }
+
+
+PATTERNS = {
+    "star": "Star schema",
+    "snowflake": "Snowflake schema",
+    "galaxy": "Galaxy schema (fact constellation)",
+    "dimension": "Conformed dimension",
+}
+
+
+def model_pattern(tables: list[TableProfile], models: list[dict], style: str) -> tuple[str, list[str]]:
+    """Which modelling pattern the design follows, and why - from the tables chosen."""
+    facts = [m for m in models if m.get("model_type") == "fact"]
+    dims = [m for m in models if m.get("model_type") == "dimension"]
+    if not facts:
+        return "dimension", [f"No table holds measures, so the design is {len(dims)} dimension(s) to share across "
+                             "future facts. Add a transaction table (orders, invoices, events) to get a fact."]
+    if len(facts) >= 2:
+        shared = sorted({c["fk_references"].split(".")[-2] for f in facts for c in f["columns"] if c.get("fk_references")}
+                        & {d["name"] for d in dims})
+        return "galaxy", [f"{len(facts)} fact tables ({', '.join(f['name'] for f in facts)}) at different grains"
+                          + (f" share {', '.join(shared)}" if shared else "")
+                          + ": a galaxy (fact constellation). Each fact keeps its own grain and you compare them "
+                            "through the shared (conformed) dimensions."]
+    if style == "snowflake":
+        return "snowflake", ["One fact with normalized dimension hierarchies: a snowflake schema."]
+    return "star", [f"One fact ({facts[0]['name']}) surrounded by {len(dims)} dimension(s): a star schema - "
+                    "the layout Power BI and Fabric semantic models work best with."]
+
+
+def suggest_model_name(tables: list[TableProfile], pattern: str) -> str:
+    facts = [t for t in tables if t.role == "fact"]
+    pick = facts or [t for t in tables if t.role == "dimension"] or tables
+    subject = " & ".join(_title(plain_name(t)) for t in pick[:3]) + (" +" if len(pick) > 3 else "")
+    return f"{subject} Analytics ({PATTERNS.get(pattern, pattern).split(' (')[0]})"
 
 
 # ── Constraint-driven tests ──────────────────────────────────────
@@ -723,3 +977,7 @@ def constraint_tests(model: dict) -> list[dict]:
                           "sql_expression": f"SELECT COUNT(*) FROM [{model['schema_name']}].[{model['name']}] "
                                             f"WHERE NOT ({c['check_constraint']})"})
     return tests
+
+
+def _a(word: str) -> str:
+    return ("an " if word[:1].lower() in "aeiou" else "a ") + word
