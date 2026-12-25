@@ -1,13 +1,26 @@
-# Fabric App (Rayfin) — Sync2Fab launcher.
-# Static-only: no data, auth or functions services. The Fabric app item is
-# created in the target workspace on the first `rayfin up`.
 id: sync2fab-launcher
 name: Sync2Fab Migration Studio
 version: 1.0.2
 services:
+  auth:
+    enabled: true
+    fabric:
+      enabled: true
+    password:
+      enabled: false
+    allowedRedirectUris:
+      - http://localhost:5173
+      - http://127.0.0.1:5173
+      - https://wide-dawn-6bf9e7cae1-westus.webapp.fabricapps.net
   staticHosting:
     enabled: true
     folder: dist
     buildCommand: npm run build
     indexDocument: index.html
     assetAccess: protected
+  data:
+    enabled: false
+  storage:
+    enabled: false
+  functions:
+    enabled: false
