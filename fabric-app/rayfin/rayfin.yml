@@ -1,6 +1,6 @@
 id: sync2fab-launcher
-name: Sync2Fab Migration Studio
-version: 1.0.2
+name: Insight Sync2Fab
+version: 1.0.3
 services:
   auth:
     enabled: true
